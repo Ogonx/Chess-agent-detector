@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player Report</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1e1f22; color: #eee; font-family: system-ui, sans-serif; line-height: 1.45; }
+  main { max-width: 900px; }
+  input { font-size: 15px; }
+  a { color: #79c0ff; }
+  h3 { margin: 28px 0 8px; }
+  table { border-collapse: collapse; font-size: 15px; width: 100%; }
+  th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid #444; vertical-align: top; }
+  #verdict { font-size: 22px; font-weight: 600; margin: 24px 0 4px; }
+  .flag { color: #ff7b72; font-weight: 600; }
+  .ok { color: #7ee787; }
+  .check { color: #e3b341; font-weight: 600; }
+  .muted { color: #aaa; }
+</style>
+</head>
+<body>
+<main>
+  <h2>Player Report</h2>
+  <p>Choose every saved chess game from <b>one player</b>. This report helps a person decide. It is not proof of cheating. <a href="detector.html">Check single files</a></p>
+  <input id="files" type="file" accept=".json" multiple>
+  <p id="progress" class="muted"></p>
+  <div id="report" hidden>
+    <p id="verdict"></p>
+    <p id="summary"></p>
+    <h3>Mouse and timing</h3>
+    <table><thead><tr><th>Game</th><th>Moves</th><th>Reasons</th></tr></thead><tbody id="games"></tbody></table>
+    <h3>Move quality</h3>
+    <p class="muted">These numbers do not change the result above. Strong players score high too, so they only mean something next to other players of the same rating.</p>
+    <table><tbody id="quality"></tbody></table>
+  </div>
+</main>
+<script src="chess-lib.js"></script>
+<script src="detector.js"></script>
+<script>
+const ENGINE_PATH = "engine/stockfish-19-lite-single.js";
+const DEPTH = 13;
+const HARD_GAP = 80;
+const OPENING_MOVES = 5;
+const DECIDED = 500;
+const SCORE_CAP = 1000;
+const VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 10 };
+const { analyse } = ChessAgentDetector;
+const progress = document.getElementById("progress");
+let currentRun = 0;
+
+const REASONS = {
+  snap: r => `${r.snaps} of ${r.total} clicks came right after a big jump onto the spot`,
+  teleport: r => `${r.teleports} of ${r.total} mouse paths were mostly one big jump`,
+  ghost: r => `${r.ghosts} of ${r.total} clicks had no mouse movement before them`,
+  hands: r => `${r.fastHands} of ${r.handTotal} moves were put down in under 80 ms`,
+  spread: r => `Clicks landed within ${r.spread.toFixed(1)} px of the same spot in every square`,
+  straight: r => `${r.straight} of ${r.total} mouse paths were almost perfectly straight`,
+  steady: r => `Slow moves took only ${r.ratio.toFixed(1)} times as long as fast ones`,
+  away: r => `Left the page and moved soon after coming back on ${r.aways} of ${r.awayTotal} moves`
+};
+
+class Engine {
+  constructor() {
+    this.worker = new Worker(ENGINE_PATH);
+    this.listener = null;
+    this.failed = new Promise((_, reject) => this.worker.onerror = () => reject(new Error("engine")));
+    this.failed.catch(() => {});
+    this.worker.onmessage = event => this.listener && this.listener(String(event.data));
+  }
+
+  send(commands, isDone) {
+    const answer = new Promise(resolve => {
+      const lines = [];
+      this.listener = line => {
+        lines.push(line);
+        if (isDone(line)) resolve(lines);
+      };
+      commands.forEach(command => this.worker.postMessage(command));
+    });
+    return Promise.race([answer, this.failed]);
+  }
+
+  start() {
+    return this.send(["uci", "setoption name MultiPV value 2", "isready"], line => line === "readyok");
+  }
+
+  async search(fen, onlyMove) {
+    const limit = onlyMove ? ` searchmoves ${onlyMove}` : "";
+    const lines = await this.send([`position fen ${fen}`, `go depth ${DEPTH}${limit}`], line => line.startsWith("bestmove"));
+    const found = {};
+    lines.forEach(line => {
+      const match = line.match(/ multipv (\d+) .*?score (cp|mate) (-?\d+).* pv (\S+)/);
+      if (!match || / (lower|upper)bound /.test(line)) return;
+      const value = Number(match[3]);
+      const score = match[2] === "mate" ? (value > 0 ? SCORE_CAP : -SCORE_CAP) : value;
+      found[match[1]] = { move: match[4], score: Math.max(-SCORE_CAP, Math.min(SCORE_CAP, score)) };
+    });
+    return Object.keys(found).sort().map(key => found[key]);
+  }
+
+  stop() {
+    this.worker.terminate();
+  }
+}
+
+function isObvious(position, best, move) {
+  if (move.recapture || position.inCheck()) return true;
+  const target = position.get(best.slice(2, 4));
+  const piece = position.get(best.slice(0, 2));
+  return Boolean(target) && VALUES[target.type] >= VALUES[piece.type];
+}
+
+async function checkMoves(engine, session, onMove) {
+  const position = new ChessLib.Chess();
+  position.loadPgn(session.pgn);
+  const history = position.history({ verbose: true });
+  const results = [];
+  let index = 0;
+
+  for (const played of history) {
+    if (played.color !== "w") continue;
+    const move = session.moves[index++];
+    onMove();
+    const board = new ChessLib.Chess(played.before);
+    if (index <= OPENING_MOVES || board.moves().length < 2) continue;
+
+    const lines = await engine.search(played.before);
+    if (lines.length < 2) continue;
+    const uci = played.from + played.to + (played.promotion || "");
+    const known = lines.find(line => line.move === uci);
+    const score = known ? known.score : (await engine.search(played.before, uci))[0].score;
+    results.push({
+      best: lines[0].move === uci,
+      loss: Math.max(0, lines[0].score - score),
+      close: Math.abs(lines[0].score) < DECIDED,
+      hard: lines[0].score - lines[1].score >= HARD_GAP && !isObvious(board, lines[0].move, move)
+    });
+  }
+  return results;
+}
+
+function likelyRange(hits, total) {
+  const z = 1.96;
+  const share = hits / total;
+  const base = 1 + z * z / total;
+  const middle = (share + z * z / (2 * total)) / base;
+  const width = z * Math.sqrt(share * (1 - share) / total + z * z / (4 * total * total)) / base;
+  return [Math.max(0, middle - width), Math.min(1, middle + width)].map(value => Math.round(value * 100));
+}
+
+function addRow(table, cells) {
+  const row = document.getElementById(table).insertRow();
+  cells.forEach(({ text, className }) => {
+    const cell = row.insertCell();
+    cell.textContent = text;
+    cell.style.whiteSpace = "pre-line";
+    if (className) cell.className = className;
+  });
+}
+
+function showMouse(games) {
+  document.getElementById("games").innerHTML = "";
+  games.forEach(({ name, session, result }) => {
+    const reasons = result ? Object.keys(REASONS).filter(key => result.flags[key]).map(key => REASONS[key](result)) : [];
+    const text = result ? reasons.join("\n") || "Nothing unusual" : "Too short to check";
+    const className = !result ? "muted" : reasons.length >= 2 ? "flag" : reasons.length === 1 ? "check" : "ok";
+    addRow("games", [{ text: name }, { text: session.moves.length }, { text, className }]);
+  });
+
+  const checked = games.filter(game => game.result);
+  const suspicious = checked.filter(game => game.result.count >= 2).length;
+  const single = checked.filter(game => game.result.count === 1).length;
+  const verdict = document.getElementById("verdict");
+  if (!checked.length) {
+    verdict.textContent = "Not enough data";
+    verdict.className = "muted";
+  } else if (suspicious) {
+    verdict.textContent = "A person should review this player";
+    verdict.className = "flag";
+  } else if (single >= 2) {
+    verdict.textContent = "Worth a look";
+    verdict.className = "check";
+  } else {
+    verdict.textContent = "Nothing suspicious in the mouse or timing";
+    verdict.className = "ok";
+  }
+  document.getElementById("summary").textContent = `${suspicious} of ${checked.length} games had 2 or more reasons. ${single} had 1.${checked.length < 5 ? " This is only a few games, so treat it with care." : ""}`;
+  document.getElementById("report").hidden = false;
+}
+
+function showQuality(moves) {
+  document.getElementById("quality").innerHTML = "";
+  if (!moves.length) {
+    addRow("quality", [{ text: "Not enough moves to check" }]);
+    return;
+  }
+  const hard = moves.filter(move => move.hard);
+  const found = hard.filter(move => move.best).length;
+  const best = moves.filter(move => move.best).length;
+  const close = moves.filter(move => move.close);
+  const loss = close.length ? ChessAgentDetector.average(close.map(move => move.loss)) / 100 : null;
+  const range = hard.length ? likelyRange(found, hard.length) : null;
+  addRow("quality", [{ text: "Hard moves found" }, { text: hard.length ? `${found} of ${hard.length} (${Math.round(found / hard.length * 100)}%)` : "none came up" }, { text: range ? `The real rate is probably between ${range[0]}% and ${range[1]}%` : "" }]);
+  addRow("quality", [{ text: "Matched the engine's best move" }, { text: `${best} of ${moves.length} (${Math.round(best / moves.length * 100)}%)` }, { text: "Includes easy moves" }]);
+  addRow("quality", [{ text: "Average loss per move" }, { text: loss === null ? "not tested" : `${loss.toFixed(2)} pawns` }, { text: "Only counts positions where neither side was clearly winning" }]);
+}
+
+document.getElementById("files").addEventListener("change", async event => {
+  const run = ++currentRun;
+  document.getElementById("report").hidden = true;
+  const games = [];
+  const skipped = [];
+  for (const file of event.target.files) {
+    try {
+      const session = JSON.parse(await file.text());
+      if (session.type !== "chess" || !session.pgn) throw new Error("type");
+      games.push({ name: file.name, session, result: analyse(session) });
+    } catch {
+      skipped.push(file.name);
+    }
+  }
+  const note = skipped.length ? ` Skipped ${skipped.length} file${skipped.length > 1 ? "s that are" : " that is"} not a chess game.` : "";
+  if (!games.length) {
+    progress.textContent = "Choose at least one saved chess game." + note;
+    return;
+  }
+
+  showMouse(games);
+  document.getElementById("quality").innerHTML = "";
+  const total = games.reduce((sum, game) => sum + game.session.moves.length, 0);
+  let done = 0;
+  let engine = null;
+  const results = [];
+  try {
+    engine = new Engine();
+    await engine.start();
+    for (const game of games) {
+      results.push(...await checkMoves(engine, game.session, () => {
+        done++;
+        if (run === currentRun) progress.textContent = `Checking move ${done} of ${total} with Stockfish...${note}`;
+      }));
+      if (run !== currentRun) return;
+    }
+    progress.textContent = `Checked ${total} moves in ${games.length} game${games.length > 1 ? "s" : ""}.${note}`;
+    showQuality(results);
+  } catch {
+    if (run === currentRun) progress.textContent = "Stockfish could not start, so move quality was not checked. Open this page from the website, not from your folder." + note;
+  } finally {
+    if (engine) engine.stop();
+  }
+});
+</script>
+</body>
+</html>

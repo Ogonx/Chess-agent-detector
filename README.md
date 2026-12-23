@@ -2,7 +2,7 @@
 
 AI agents can now control a mouse and play online chess for someone. This project tests whether they can be caught by how the mouse moves.
 
-**Work in progress.** So far there is a square clicking test, a chess board that logs every move, a test bot with three movement styles, and a rule-based detector.
+**Work in progress.** So far there is a square clicking test, a chess board that logs every move, a test bot with three movement styles, a rule-based detector and a report that covers several games.
 
 ## How it works
 
@@ -46,6 +46,16 @@ Claude, an AI agent that can control a browser, played two games on the chess pa
 
 The teleport and fast hands rules were added after that. They catch game 2, but they were built from it, so they still need a fair test on new games.
 
+## Player report
+
+One game can be luck, so `player.html` looks at several games from the same player. It lists the reasons for each game, then uses Stockfish to show three things about the moves:
+
+- how many **hard moves** they found, where one move was clearly better than the rest and was not an obvious capture or a reply to check
+- how often they matched the engine's best move
+- how much they lost per move on average
+
+The move quality numbers never change the result. There is no data yet on what is normal at each rating, and strong players would score high.
+
 ## A near false flag
 
 The first snap rule counted any step over 40 px. In my first chess game, 18 of 73 moves had one, just under the 25% limit, even though I was playing by hand. 16 came from a bug where the page froze while the computer was thinking and lost track of the cursor. The others came from the mouse leaving the window and coming back. The bug is fixed, and the rule now only counts a big step if it lands on the spot that gets clicked.
@@ -66,7 +76,10 @@ The first snap rule counted any step over 40 px. In my first chess game, 18 of 7
 - `index.html`: the square clicking test
 - `chess.html`: the chess board and move logger, with a simple computer opponent
 - `chess-lib.js`: the chess rules, from [chess.js](https://github.com/jhlywa/chess.js)
-- `detector.html`: the detector
+- `detector.html`: checks saved files one by one
+- `player.html`: puts all of one player's chess games into one report, with a Stockfish check of the moves
+- `detector.js`: the rules, shared by both pages
+- `engine/`: Stockfish for the browser, under its own GPL licence
 - `ChessBot/`: the test bot, written in C++ with the Windows API. It only clicks green squares. In test bot mode, the chess page chooses the moves and lights them up.
 - `Human Data/` and `Agent Data/`: the recorded runs
 
@@ -77,10 +90,11 @@ The first snap rule counted any step over 40 px. In my first chess game, 18 of 7
 3. For a bot run, build `ChessBot/ChessBot.sln` in Visual Studio on Windows, run it, pick a mode, then press Start or New game on the page and let go of the mouse.
 4. Press Save data.
 5. Open `detector.html` and choose the saved files.
+6. For the player report, use the [live page](https://ogonx.github.io/Chess-agent-detector/player.html). The Stockfish part does not work when the file is opened from a folder.
 
 ## Next
 
-- [ ] Compare moves with Stockfish
+- [ ] Find out what is normal for move quality at each rating
 - [ ] Human data from other people and other mice
 - [ ] More games from other AI agents
 - [ ] False positive rate measured on people the detector has not seen
