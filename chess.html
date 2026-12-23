@@ -63,11 +63,11 @@
       <li>Press Save data.</li>
       <li><a href="https://github.com/Ogonx/Chess-agent-detector/issues/new?title=Game%20data" target="_blank" rel="noopener">Open an issue on GitHub</a> and drag the file into it.</li>
     </ol>
-    <p>The file holds your moves, mouse path, timings, the date and the choices above. This page does not send it anywhere. Anything you post on GitHub is public.</p>
+    <p>The file holds your moves, mouse path, timings, when you left and came back to this page during your turn, the date and the choices above. This page does not send it anywhere. Anything you post on GitHub is public.</p>
   </details>
   <div id="scroll">
     <table>
-      <thead><tr><th>#</th><th>Move</th><th>Total (ms)</th><th>To pick up (ms)</th><th>To put down (ms)</th><th>Squares</th><th>Points</th><th>How</th></tr></thead>
+      <thead><tr><th>#</th><th>Move</th><th>Total (ms)</th><th>To pick up (ms)</th><th>To put down (ms)</th><th>Squares</th><th>Points</th><th>Away (ms)</th><th>How</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>
@@ -76,6 +76,7 @@
 <script>
 const SQUARE_SIZE = 70;
 const REPLY_DELAY = 400;
+const TURN_DELAY = 50;
 const FILES = "abcdefgh";
 const GLYPHS = { p: "\u265F", n: "\u265E", b: "\u265D", r: "\u265C", q: "\u265B", k: "\u265A" };
 const VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
@@ -188,7 +189,7 @@ function chooseMove() {
 function startTurn() {
   selected = null;
   hint = session.source === "testbot" ? chooseMove() : null;
-  requestAnimationFrame(() => setTimeout(beginTurn));
+  setTimeout(beginTurn, TURN_DELAY);
 }
 
 function beginTurn() {
@@ -196,7 +197,23 @@ function beginTurn() {
   statusText.textContent = game.inCheck() ? "Check. Your move." : "Your move. You are white.";
   draw();
   turnStart = performance.now();
-  turn = { start: cursor ? { x: cursor.x, y: cursor.y } : null, points: [], pick: null, firstPick: null, picks: 0, pointer: null };
+  turn = { start: cursor ? { x: cursor.x, y: cursor.y } : null, points: [], pick: null, firstPick: null, picks: 0, pointer: null, away: [] };
+  if (!document.hasFocus()) leavePage();
+}
+
+function leavePage() {
+  if (!myTurn || !turn || turn.away.some(visit => visit.back === null)) return;
+  turn.away.push({ left: round(performance.now() - turnStart), back: null });
+}
+
+function returnToPage() {
+  if (!turn) return;
+  const open = turn.away.find(visit => visit.back === null);
+  if (open) open.back = round(performance.now() - turnStart);
+}
+
+function awayTime(away) {
+  return away.reduce((total, visit) => total + (visit.back === null ? 0 : visit.back - visit.left), 0);
 }
 
 function describeResult() {
@@ -254,6 +271,8 @@ function place(name, point, method) {
     start: turn.start,
     pick: turn.pick,
     place: point,
+    placeFocused: document.hasFocus(),
+    away: turn.away,
     points: turn.points
   };
   session.moves.push(record);
@@ -274,7 +293,7 @@ function place(name, point, method) {
 
 function addRow(record) {
   const row = rows.insertRow(0);
-  [session.moves.length, record.san, Math.round(record.place.t), Math.round(record.thinkTime), Math.round(record.handTime), record.squares, record.points.length, record.method].forEach(value => {
+  [session.moves.length, record.san, Math.round(record.place.t), Math.round(record.thinkTime), Math.round(record.handTime), record.squares, record.points.length, Math.round(awayTime(record.away)), record.method].forEach(value => {
     row.insertCell().textContent = value;
   });
 }
@@ -332,6 +351,9 @@ window.addEventListener("pointerup", event => {
 });
 
 window.addEventListener("pointercancel", endDrag);
+window.addEventListener("blur", leavePage);
+window.addEventListener("focus", returnToPage);
+document.addEventListener("visibilitychange", () => document.hidden ? leavePage() : document.hasFocus() && returnToPage());
 
 playerSelect.addEventListener("change", () => {
   document.getElementById("agentLabel").hidden = playerSelect.value !== "agent";
@@ -350,7 +372,7 @@ newButton.addEventListener("click", () => {
   rows.innerHTML = "";
   saveButton.disabled = true;
   myTurn = false;
-  session = { type: "chess", version: 3, label: source === "human" ? "human" : "agent", source, agentName: source === "agent" ? agentName.value.trim() : null, device: source === "human" ? deviceSelect.value : null, date: new Date().toISOString(), result: null, moves: [] };
+  session = { type: "chess", version: 5, label: source === "human" ? "human" : "agent", source, agentName: source === "agent" ? agentName.value.trim() : null, device: source === "human" ? deviceSelect.value : null, date: new Date().toISOString(), result: null, moves: [] };
   startTurn();
 });
 

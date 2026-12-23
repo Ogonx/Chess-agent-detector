@@ -19,7 +19,7 @@
 <p>Choose one or more saved .json files. A flag means a person should look at the game. It is not proof of cheating.</p>
 <input id="files" type="file" accept=".json" multiple>
 <table>
-  <thead><tr><th>File</th><th>Label</th><th>Snaps</th><th>Teleports</th><th>Ghost clicks</th><th>Fast hands</th><th>Landing spread</th><th>Straight paths</th><th>Slow / fast moves</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>File</th><th>Label</th><th>Snaps</th><th>Teleports</th><th>Ghost clicks</th><th>Fast hands</th><th>Landing spread</th><th>Straight paths</th><th>Slow / fast moves</th><th>Left, then moved</th><th>Verdict</th></tr></thead>
   <tbody id="rows"></tbody>
 </table>
 <script>
@@ -38,6 +38,9 @@ const MIN_SPREAD = 3;
 const STRAIGHT_LIMIT = 0.985;
 const STRAIGHT_SHARE = 0.5;
 const STEADY_RATIO = 2.5;
+const AWAY_MIN_MS = 500;
+const AWAY_THEN_MOVE_MS = 10000;
+const AWAY_SHARE = 0.3;
 
 function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -62,7 +65,7 @@ function readSquareTest(session) {
     click: round.click,
     touch: false
   }));
-  return { clicks, times: [], hands: [] };
+  return { clicks, times: [], hands: [], aways: [] };
 }
 
 function readChess(session) {
@@ -76,8 +79,15 @@ function readChess(session) {
   return {
     clicks: clicks.slice(1),
     times: session.moves.slice(1).map(move => move.place.t),
-    hands: session.moves.slice(1).filter(move => move.pointer === "mouse").map(move => move.place.t - move.pick.t)
+    hands: session.moves.slice(1).filter(move => move.pointer === "mouse").map(move => move.place.t - move.pick.t),
+    aways: session.moves.slice(1).filter(move => move.away).map(leftThenMoved)
   };
+}
+
+function leftThenMoved(move) {
+  return move.away.some(visit => visit.back !== null
+    && visit.back - visit.left >= AWAY_MIN_MS
+    && move.place.t - visit.back <= AWAY_THEN_MOVE_MS);
 }
 
 function isSnap(item) {
@@ -129,6 +139,7 @@ function analyse(session) {
   const fastHands = data.hands.filter(time => time < FAST_HAND_MS).length;
   const ghosts = mouse.filter(isGhost).length;
   const straight = mouse.filter(isStraight).length;
+  const aways = data.aways.filter(Boolean).length;
   const spread = landingSpread(mouse);
   const ratio = data.times.length >= MIN_TIMED_MOVES ? percentile(data.times, 0.9) / percentile(data.times, 0.1) : null;
 
@@ -139,9 +150,10 @@ function analyse(session) {
     ghost: ghosts / mouse.length >= GHOST_SHARE,
     spread: spread < MIN_SPREAD,
     straight: straight / mouse.length >= STRAIGHT_SHARE,
+    away: data.aways.length >= MIN_TIMED_MOVES && aways / data.aways.length >= AWAY_SHARE,
     steady: ratio !== null && ratio < STEADY_RATIO
   };
-  return { total: mouse.length, snaps, teleports, fastHands, handTotal: data.hands.length, ghosts, straight, spread, ratio, flags, count: Object.values(flags).filter(Boolean).length };
+  return { total: mouse.length, snaps, teleports, fastHands, handTotal: data.hands.length, aways, awayTotal: data.aways.length, ghosts, straight, spread, ratio, flags, count: Object.values(flags).filter(Boolean).length };
 }
 
 function addCell(row, text, className) {
@@ -169,6 +181,8 @@ function addResult(name, session) {
   addCell(row, `${result.straight} / ${result.total}`, colour(result.flags.straight));
   if (result.ratio === null) addCell(row, "not tested");
   else addCell(row, `${result.ratio.toFixed(1)}x`, colour(result.flags.steady));
+  if (result.awayTotal < MIN_TIMED_MOVES) addCell(row, "not tested");
+  else addCell(row, `${result.aways} / ${result.awayTotal}`, colour(result.flags.away));
   if (result.count >= 2) addCell(row, `Suspicious (${result.count} flags)`, "flag");
   else if (result.count === 1) addCell(row, "Worth a look (1 flag)", "check");
   else addCell(row, "Looks human", "ok");

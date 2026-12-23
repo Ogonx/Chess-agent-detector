@@ -6,7 +6,7 @@ AI agents can now control a mouse and play online chess for someone. This projec
 
 ## How it works
 
-The pages save the mouse path and every click. On the chess board, each move has two clicks: picking the piece up and putting it down. The detector then checks each file for seven things:
+The pages save the mouse path and every click. On the chess board, each move has two clicks: picking the piece up and putting it down. The detector then checks each file for eight things:
 
 | Rule | What it looks for |
 |---|---|
@@ -17,6 +17,7 @@ The pages save the mouse path and every click. On the chess board, each move has
 | Landing spread | Clicks landing on almost the same spot in every square (under 3 px) |
 | Straight paths | At least half of the paths are almost perfectly straight |
 | Slow / fast moves | Chess only. Slow moves take less than 2.5 times as long as fast ones (90th and 10th percentile) |
+| Left, then moved | Chess only. The player left the page for at least half a second during their turn and moved within 10 seconds of coming back, in at least 30% of moves |
 
 One flag means worth a look. Two or more means suspicious. A person should always make the final call.
 
@@ -29,6 +30,7 @@ The first click of each file is left out. Verdicts are from the current rules.
 | Human, square test, 7 runs | 0 / 133 | 0 / 133 | 0 / 133 | not tested | 6.2 to 20.7 px | not tested | 0 |
 | Human, chess, normal speed | 1 / 147 | 1 / 147 | 0 / 147 | 0 / 73 | 9.9 px | 25.5x | 0 |
 | Human, chess, as fast as possible | 0 / 53 | 0 / 53 | 0 / 53 | 0 / 26 | 11.0 px | 7.2x | 0 |
+| Human, chess, dragging the pieces | 0 / 85 | 0 / 85 | 0 / 85 | 0 / 42 | 11.6 px | 8.2x | 0 |
 | Test bot, wander then snap, chess | 39 / 39 | 2 / 39 | 0 / 39 | 0 / 19 | 0.0 px | 1.4x | 3 |
 | Claude with Stockfish, chess | 0 / 39 | 0 / 39 | 37 / 39 | 19 / 19 | 0.0 px | 1.2x | 4 |
 | Claude with Stockfish, trying to hide | 0 / 35 | 33 / 35 | 0 / 35 | 15 / 17 | 16.9 px | 3.5x | 2 |
@@ -56,6 +58,7 @@ The first snap rule counted any step over 40 px. In my first chess game, 18 of 7
 - An agent that draws a full, human-looking mouse path at a human speed would probably still get through.
 - The timing rule is based on one human game. Fast games with little thinking time may need a different limit.
 - Mice that report less often leave bigger gaps between points, so the 40 px limit may need to change.
+- Leaving the page is weak evidence on its own. People change music or answer messages. It also misses anyone using a phone or a second screen without clicking on it. This rule has not been tested on a real cheater yet.
 - Mouse data cannot catch someone who is told the move and plays it by hand.
 
 ## What is in here
