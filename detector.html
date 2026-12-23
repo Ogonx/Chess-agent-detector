@@ -19,7 +19,7 @@
 <p>Choose one or more saved .json files. A flag means a person should look at the game. It is not proof of cheating.</p>
 <input id="files" type="file" accept=".json" multiple>
 <table>
-  <thead><tr><th>File</th><th>Label</th><th>Snaps</th><th>Ghost clicks</th><th>Landing spread</th><th>Straight paths</th><th>Slow / fast moves</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>File</th><th>Label</th><th>Snaps</th><th>Teleports</th><th>Ghost clicks</th><th>Fast hands</th><th>Landing spread</th><th>Straight paths</th><th>Slow / fast moves</th><th>Verdict</th></tr></thead>
   <tbody id="rows"></tbody>
 </table>
 <script>
@@ -30,6 +30,10 @@ const SNAP_PIXELS = 40;
 const LANDING_ZONE = 10;
 const SNAP_SHARE = 0.25;
 const GHOST_SHARE = 0.25;
+const TELEPORT_PATH_SHARE = 0.5;
+const TELEPORT_SHARE = 0.25;
+const FAST_HAND_MS = 80;
+const FAST_HAND_SHARE = 0.25;
 const MIN_SPREAD = 3;
 const STRAIGHT_LIMIT = 0.985;
 const STRAIGHT_SHARE = 0.5;
@@ -58,7 +62,7 @@ function readSquareTest(session) {
     click: round.click,
     touch: false
   }));
-  return { clicks, times: [] };
+  return { clicks, times: [], hands: [] };
 }
 
 function readChess(session) {
@@ -69,7 +73,11 @@ function readChess(session) {
     clicks.push({ start: move.start, points: points.filter(p => p.t <= move.pick.t), click: move.pick, touch });
     clicks.push({ start: move.pick, points: points.filter(p => p.t > move.pick.t && p.t <= move.place.t), click: move.place, touch });
   });
-  return { clicks: clicks.slice(1), times: session.moves.slice(1).map(move => move.place.t) };
+  return {
+    clicks: clicks.slice(1),
+    times: session.moves.slice(1).map(move => move.place.t),
+    hands: session.moves.slice(1).filter(move => move.pointer === "mouse").map(move => move.place.t - move.pick.t)
+  };
 }
 
 function isSnap(item) {
@@ -78,6 +86,19 @@ function isSnap(item) {
   let i = path.length - 1;
   while (i > 0 && distance(path[i - 1], item.click) <= LANDING_ZONE) i--;
   return i > 0 && distance(path[i - 1], path[i]) > SNAP_PIXELS;
+}
+
+function isTeleport(item) {
+  if (item.points.length === 0) return false;
+  const path = item.start ? [item.start, ...item.points, item.click] : [...item.points, item.click];
+  let travelled = 0;
+  let biggest = 0;
+  for (let i = 1; i < path.length; i++) {
+    const step = distance(path[i], path[i - 1]);
+    travelled += step;
+    biggest = Math.max(biggest, step);
+  }
+  return biggest > SNAP_PIXELS && biggest / travelled > TELEPORT_PATH_SHARE;
 }
 
 function isStraight(item) {
@@ -104,6 +125,8 @@ function analyse(session) {
   if (mouse.length < MIN_CLICKS) return null;
 
   const snaps = mouse.filter(isSnap).length;
+  const teleports = mouse.filter(isTeleport).length;
+  const fastHands = data.hands.filter(time => time < FAST_HAND_MS).length;
   const ghosts = mouse.filter(isGhost).length;
   const straight = mouse.filter(isStraight).length;
   const spread = landingSpread(mouse);
@@ -111,12 +134,14 @@ function analyse(session) {
 
   const flags = {
     snap: snaps / mouse.length >= SNAP_SHARE,
+    teleport: teleports / mouse.length >= TELEPORT_SHARE,
+    hands: data.hands.length >= MIN_CLICKS && fastHands / data.hands.length >= FAST_HAND_SHARE,
     ghost: ghosts / mouse.length >= GHOST_SHARE,
     spread: spread < MIN_SPREAD,
     straight: straight / mouse.length >= STRAIGHT_SHARE,
     steady: ratio !== null && ratio < STEADY_RATIO
   };
-  return { total: mouse.length, snaps, ghosts, straight, spread, ratio, flags, count: Object.values(flags).filter(Boolean).length };
+  return { total: mouse.length, snaps, teleports, fastHands, handTotal: data.hands.length, ghosts, straight, spread, ratio, flags, count: Object.values(flags).filter(Boolean).length };
 }
 
 function addCell(row, text, className) {
@@ -136,7 +161,10 @@ function addResult(name, session) {
   }
   const colour = flagged => flagged ? "flag" : "ok";
   addCell(row, `${result.snaps} / ${result.total}`, colour(result.flags.snap));
+  addCell(row, `${result.teleports} / ${result.total}`, colour(result.flags.teleport));
   addCell(row, `${result.ghosts} / ${result.total}`, colour(result.flags.ghost));
+  if (result.handTotal < MIN_CLICKS) addCell(row, "not tested");
+  else addCell(row, `${result.fastHands} / ${result.handTotal}`, colour(result.flags.hands));
   addCell(row, `${result.spread.toFixed(1)} px`, colour(result.flags.spread));
   addCell(row, `${result.straight} / ${result.total}`, colour(result.flags.straight));
   if (result.ratio === null) addCell(row, "not tested");

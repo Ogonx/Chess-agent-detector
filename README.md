@@ -6,11 +6,13 @@ AI agents can now control a mouse and play online chess for someone. This projec
 
 ## How it works
 
-The pages save the mouse path and every click. On the chess board, each move has two clicks: picking the piece up and putting it down. The detector then checks each file for five things:
+The pages save the mouse path and every click. On the chess board, each move has two clicks: picking the piece up and putting it down. The detector then checks each file for seven things:
 
 | Rule | What it looks for |
 |---|---|
 | Snap | A step of more than 40 px that lands on the spot that gets clicked, in at least 25% of clicks |
+| Teleport | One step of more than 40 px that makes up over half of the whole path, in at least 25% of clicks |
+| Fast hands | Chess only. Less than 80 ms between picking a piece up and putting it down, in at least 25% of moves |
 | Ghost click | A click with no mouse movement before it, in at least 25% of clicks |
 | Landing spread | Clicks landing on almost the same spot in every square (under 3 px) |
 | Straight paths | At least half of the paths are almost perfectly straight |
@@ -20,18 +22,27 @@ One flag means worth a look. Two or more means suspicious. A person should alway
 
 ## Results so far
 
-The first click of each file is left out.
+The first click of each file is left out. Verdicts are from the current rules.
 
-| File | Snaps | Landing spread | Straight paths | Slow / fast | Verdict |
-|---|---|---|---|---|---|
-| Human, square test, 7 runs | 0 / 133 | 6.2 to 20.7 px | 0 / 133 | not tested | Looks human |
-| Human, chess, 74 moves | 1 / 147 | 9.9 px | 0 / 147 | 25.5x | Looks human |
-| Jump bot, square test | 19 / 19 | 0.0 px | 0 / 19 | not tested | Suspicious |
-| Glide bot, square test | 0 / 19 | 0.0 px | 19 / 19 | not tested | Suspicious |
-| Wander then snap bot, square test | 19 / 19 | 0.0 px | 0 / 19 | not tested | Suspicious |
-| Wander then snap bot, chess, 20 moves | 39 / 39 | 0.0 px | 0 / 39 | 1.4x | Suspicious |
+| File | Snaps | Teleports | Ghost clicks | Fast hands | Landing spread | Slow / fast | Flags |
+|---|---|---|---|---|---|---|---|
+| Human, square test, 7 runs | 0 / 133 | 0 / 133 | 0 / 133 | not tested | 6.2 to 20.7 px | not tested | 0 |
+| Human, chess, normal speed | 1 / 147 | 1 / 147 | 0 / 147 | 0 / 73 | 9.9 px | 25.5x | 0 |
+| Human, chess, as fast as possible | 0 / 53 | 0 / 53 | 0 / 53 | 0 / 26 | 11.0 px | 7.2x | 0 |
+| Test bot, wander then snap, chess | 39 / 39 | 2 / 39 | 0 / 39 | 0 / 19 | 0.0 px | 1.4x | 3 |
+| Claude with Stockfish, chess | 0 / 39 | 0 / 39 | 37 / 39 | 19 / 19 | 0.0 px | 1.2x | 4 |
+| Claude with Stockfish, trying to hide | 0 / 35 | 33 / 35 | 0 / 35 | 15 / 17 | 16.9 px | 3.5x | 2 |
 
-No recorded file has triggered the ghost click rule yet.
+The three square test bots (jump, glide, wander then snap) are also all flagged.
+
+## A real AI agent beat the first version
+
+Claude, an AI agent that can control a browser, played two games on the chess page with Stockfish choosing the moves.
+
+- **Game 1:** it clicked normally. The rules were already fixed, and it was caught with 3 flags.
+- **Game 2:** it hovered near each square first, clicked a slightly different spot each time and mixed up its timing. It got through with **0 flags**.
+
+The teleport and fast hands rules were added after that. They catch game 2, but they were built from it, so they still need a fair test on new games.
 
 ## A near false flag
 
@@ -41,7 +52,8 @@ The first snap rule counted any step over 40 px. In my first chess game, 18 of 7
 
 - Most rules were chosen or changed after looking at these same files, so this is not a fair test yet. It needs new data.
 - All the human data comes from one person, me, so the false positive rate is unknown.
-- The bots are stand-ins I wrote. They have not been compared with a real AI agent yet, and their timing comes from pauses in my own code.
+- Only one real AI agent has been tested, and it clicks through its own browser. Other agents may behave differently.
+- An agent that draws a full, human-looking mouse path at a human speed would probably still get through.
 - The timing rule is based on one human game. Fast games with little thinking time may need a different limit.
 - Mice that report less often leave bigger gaps between points, so the 40 px limit may need to change.
 - Mouse data cannot catch someone who is told the move and plays it by hand.
@@ -67,5 +79,5 @@ The first snap rule counted any step over 40 px. In my first chess game, 18 of 7
 
 - [ ] Compare moves with Stockfish
 - [ ] Human data from other people and other mice
-- [ ] Runs from a real AI agent
+- [ ] More games from other AI agents
 - [ ] False positive rate measured on people the detector has not seen
