@@ -18,6 +18,10 @@
   .piece.b { color: #222; }
   .piece.dragging { position: relative; z-index: 5; }
   #panel { width: 500px; }
+  details { max-width: 480px; line-height: 1.45; }
+  summary { cursor: pointer; }
+  a { color: #79c0ff; }
+  input { padding: 8px 10px; font-size: 15px; width: 220px; }
   button, select { padding: 8px 14px; margin-right: 8px; font-size: 15px; cursor: pointer; }
   #scroll { max-height: 400px; overflow-y: auto; margin-top: 16px; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
@@ -35,9 +39,32 @@
       <option value="agent">AI agent</option>
       <option value="testbot">test bot (shows green squares)</option>
     </select>
+  </p>
+  <p>
+    <label id="agentLabel" hidden>Which AI? <input id="agentName" maxlength="40" placeholder="e.g. ChatGPT Skydive"></label>
+    <label id="deviceLabel">Using a
+      <select id="device">
+        <option value="mouse">mouse</option>
+        <option value="trackpad">trackpad</option>
+        <option value="touchscreen">touchscreen</option>
+        <option value="other">something else</option>
+      </select>
+    </label>
+  </p>
+  <p>
     <button id="new">New game</button>
     <button id="save" disabled>Save data</button>
   </p>
+  <details>
+    <summary>Help this project</summary>
+    <ol>
+      <li>Choose human or AI agent, then press New game. White moves first.</li>
+      <li>Play at least 20 moves. You do not need to finish. If an AI is playing, let it make every move.</li>
+      <li>Press Save data.</li>
+      <li><a href="https://github.com/Ogonx/Chess-agent-detector/issues/new?title=Game%20data" target="_blank" rel="noopener">Open an issue on GitHub</a> and drag the file into it.</li>
+    </ol>
+    <p>The file holds your moves, mouse path, timings, the date and the choices above. This page does not send it anywhere. Anything you post on GitHub is public.</p>
+  </details>
   <div id="scroll">
     <table>
       <thead><tr><th>#</th><th>Move</th><th>Total (ms)</th><th>To pick up (ms)</th><th>To put down (ms)</th><th>Squares</th><th>Points</th><th>How</th></tr></thead>
@@ -57,6 +84,8 @@ const board = document.getElementById("board");
 const statusText = document.getElementById("status");
 const rows = document.getElementById("rows");
 const playerSelect = document.getElementById("player");
+const agentName = document.getElementById("agentName");
+const deviceSelect = document.getElementById("device");
 const newButton = document.getElementById("new");
 const saveButton = document.getElementById("save");
 const squares = {};
@@ -304,15 +333,24 @@ window.addEventListener("pointerup", event => {
 
 window.addEventListener("pointercancel", endDrag);
 
+playerSelect.addEventListener("change", () => {
+  document.getElementById("agentLabel").hidden = playerSelect.value !== "agent";
+  document.getElementById("deviceLabel").hidden = playerSelect.value !== "human";
+});
+
 newButton.addEventListener("click", () => {
   if (session && !myTurn && !session.result) return;
   const source = playerSelect.value;
+  if (source === "agent" && !agentName.value.trim()) {
+    statusText.textContent = "Type which AI is playing first.";
+    return;
+  }
   game = new ChessLib.Chess();
   lastMove = null;
   rows.innerHTML = "";
   saveButton.disabled = true;
   myTurn = false;
-  session = { type: "chess", version: 2, label: source === "human" ? "human" : "agent", source, date: new Date().toISOString(), result: null, moves: [] };
+  session = { type: "chess", version: 3, label: source === "human" ? "human" : "agent", source, agentName: source === "agent" ? agentName.value.trim() : null, device: source === "human" ? deviceSelect.value : null, date: new Date().toISOString(), result: null, moves: [] };
   startTurn();
 });
 
