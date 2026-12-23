@@ -6,7 +6,7 @@
 <title>Player Report</title>
 <style>
   body { margin: 0; padding: 24px; background: #1e1f22; color: #eee; font-family: system-ui, sans-serif; line-height: 1.45; }
-  main { max-width: 900px; }
+  main { max-width: 1120px; }
   input { font-size: 15px; }
   a { color: #79c0ff; }
   h3 { margin: 28px 0 8px; }
@@ -17,19 +17,66 @@
   .ok { color: #7ee787; }
   .check { color: #e3b341; font-weight: 600; }
   .muted { color: #aaa; }
+  button { padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  #drop { border: 2px dashed #555; border-radius: 8px; padding: 18px; max-width: 620px; }
+  #drop.over { border-color: #79c0ff; }
+  #viewer { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 12px; }
+  #board { position: relative; width: 560px; height: 560px; display: grid; grid-template-columns: repeat(8, 70px); grid-template-rows: repeat(8, 70px); }
+  .square { background: #b58863; display: flex; align-items: center; justify-content: center; }
+  .square.light { background: #f0d9b5; }
+  .square.used { background: #d8c25a; }
+  .piece { font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif; font-size: 52px; line-height: 70px; opacity: 0.55; }
+  .piece.w { color: #fff; -webkit-text-stroke: 1.5px #222; }
+  .piece.b { color: #222; }
+  #path { position: absolute; left: -40px; top: -40px; pointer-events: none; }
+  #side { width: 500px; }
+  #controls { margin: 12px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #moveInfo { min-height: 190px; }
+  #moveInfo p { margin: 4px 0; }
+  #moves { max-height: 340px; overflow-y: auto; border-top: 1px solid #444; }
+  .move { display: grid; grid-template-columns: 34px 74px 1fr 64px; gap: 8px; align-items: center; width: 100%; background: none; border: 0; border-bottom: 1px solid #333; color: inherit; text-align: left; padding: 5px 4px; }
+  .move.selected { background: #34363c; }
+  .bar { height: 10px; background: #58a6ff; border-radius: 2px; min-width: 2px; }
+  .move.odd .bar { background: #ff7b72; }
+  .move.odd .san { color: #ff7b72; font-weight: 600; }
+  .key { display: inline-block; width: 22px; height: 4px; vertical-align: middle; margin: 0 4px 0 10px; }
 </style>
 </head>
 <body>
 <main>
   <h2>Player Report</h2>
   <p>Choose every saved chess game from <b>one player</b>. This report helps a person decide. It is not proof of cheating. <a href="detector.html">Check single files</a></p>
-  <input id="files" type="file" accept=".json" multiple>
+  <div id="drop">
+    <input id="files" type="file" accept=".json" multiple>
+    <button id="clear">Start again</button>
+    <p class="muted">Pick several files at once with Ctrl+click, or drag them all in here. You can keep adding more games.</p>
+  </div>
   <p id="progress" class="muted"></p>
   <div id="report" hidden>
     <p id="verdict"></p>
     <p id="summary"></p>
     <h3>Mouse and timing</h3>
-    <table><thead><tr><th>Game</th><th>Moves</th><th>Reasons</th></tr></thead><tbody id="games"></tbody></table>
+    <table><thead><tr><th>Game</th><th>Moves</th><th>Reasons</th><th></th></tr></thead><tbody id="games"></tbody></table>
+    <div id="closer" hidden>
+      <h3 id="closerTitle"></h3>
+      <p id="closerNote" class="muted"></p>
+      <div id="viewer">
+        <div>
+          <div id="board"></div>
+          <p class="muted"><span class="key" style="background:#0969da"></span>to the piece <span class="key" style="background:#8250df"></span>to the new square <span class="key" style="background:#d1242f"></span>jump over 40 px</p>
+        </div>
+        <div id="side">
+          <div id="controls">
+            <button id="previous">Back</button>
+            <button id="next">Next</button>
+            <button id="play">Play mouse</button>
+            <button id="nextOdd">Next odd move</button>
+          </div>
+          <div id="moveInfo"></div>
+          <div id="moves"></div>
+        </div>
+      </div>
+    </div>
     <h3>Move quality</h3>
     <p class="muted">These numbers do not change the result above. Strong players score high too, so they only mean something next to other players of the same rating.</p>
     <table><tbody id="quality"></tbody></table>
@@ -45,9 +92,17 @@ const OPENING_MOVES = 5;
 const DECIDED = 500;
 const SCORE_CAP = 1000;
 const VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 10 };
-const { analyse } = ChessAgentDetector;
+const { analyse, explainMoves, percentile } = ChessAgentDetector;
+const GLYPHS = { p: "\u265F", n: "\u265E", b: "\u265D", r: "\u265C", q: "\u265B", k: "\u265A" };
+const JUMP_PIXELS = 40;
+const PATH_MARGIN = 40;
+const LONGEST_PAUSE = 700;
 const progress = document.getElementById("progress");
 let currentRun = 0;
+let games = [];
+let open = null;
+let selected = 0;
+let animation = null;
 
 const REASONS = {
   snap: r => `${r.snaps} of ${r.total} clicks came right after a big jump onto the spot`,
@@ -134,6 +189,7 @@ async function checkMoves(engine, session, onMove) {
       best: lines[0].move === uci,
       loss: Math.max(0, lines[0].score - score),
       close: Math.abs(lines[0].score) < DECIDED,
+      index: index - 1,
       hard: lines[0].score - lines[1].score >= HARD_GAP && !isObvious(board, lines[0].move, move)
     });
   }
@@ -159,13 +215,18 @@ function addRow(table, cells) {
   });
 }
 
-function showMouse(games) {
+function showMouse() {
   document.getElementById("games").innerHTML = "";
-  games.forEach(({ name, session, result }) => {
+  games.forEach(game => {
+    const { name, session, result } = game;
     const reasons = result ? Object.keys(REASONS).filter(key => result.flags[key]).map(key => REASONS[key](result)) : [];
     const text = result ? reasons.join("\n") || "Nothing unusual" : "Too short to check";
     const className = !result ? "muted" : reasons.length >= 2 ? "flag" : reasons.length === 1 ? "check" : "ok";
-    addRow("games", [{ text: name }, { text: session.moves.length }, { text, className }]);
+    addRow("games", [{ text: name }, { text: session.moves.length }, { text, className }, { text: "" }]);
+    const button = document.createElement("button");
+    button.textContent = "Look closer";
+    button.addEventListener("click", () => openGame(game, true));
+    document.getElementById("games").lastElementChild.lastElementChild.appendChild(button);
   });
 
   const checked = games.filter(game => game.result);
@@ -206,49 +267,268 @@ function showQuality(moves) {
   addRow("quality", [{ text: "Average loss per move" }, { text: loss === null ? "not tested" : `${loss.toFixed(2)} pawns` }, { text: "Only counts positions where neither side was clearly winning" }]);
 }
 
-document.getElementById("files").addEventListener("change", async event => {
+const board = document.getElementById("board");
+const canvas = document.createElement("canvas");
+canvas.id = "path";
+canvas.width = canvas.height = 560 + PATH_MARGIN * 2;
+const pen = canvas.getContext("2d");
+
+function seconds(ms) {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function typical(read) {
+  return percentile(games.flatMap(game => game.session.moves.slice(1).map(read)), 0.5);
+}
+
+function openGame(game, scroll) {
+  open = game;
+  document.getElementById("closer").hidden = false;
+  document.getElementById("closerTitle").textContent = `Closer look: ${game.name}`;
+  const odd = game.reasons.filter(list => list.length).length;
+  document.getElementById("closerNote").textContent = odd
+    ? `${odd} of ${game.reasons.length} moves look odd. One or two odd moves is normal. A pattern is what matters.`
+    : "No single move looks odd.";
+
+  const list = document.getElementById("moves");
+  list.innerHTML = "";
+  const longest = Math.max(...game.session.moves.map(move => move.place.t));
+  game.session.moves.forEach((move, i) => {
+    const row = document.createElement("button");
+    row.className = "move" + (game.reasons[i].length ? " odd" : "");
+    const parts = [i + 1, move.san, "", seconds(move.place.t)].map(text => {
+      const part = document.createElement("span");
+      part.textContent = text;
+      row.appendChild(part);
+      return part;
+    });
+    parts[1].className = "san";
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.style.width = `${Math.sqrt(move.place.t / longest) * 100}%`;
+    parts[2].appendChild(bar);
+    row.addEventListener("click", () => showMove(i));
+    list.appendChild(row);
+  });
+  const firstOdd = game.reasons.findIndex(reasons => reasons.length);
+  document.getElementById("nextOdd").disabled = firstOdd === -1;
+  showMove(Math.max(0, firstOdd));
+  if (scroll) document.getElementById("closer").scrollIntoView({ behavior: "smooth" });
+}
+
+function drawBoard(game, i) {
+  const position = new ChessLib.Chess(game.positions[i]);
+  const move = game.session.moves[i];
+  board.innerHTML = "";
+  for (let n = 0; n < 64; n++) {
+    const name = "abcdefgh"[n % 8] + (8 - Math.floor(n / 8));
+    const square = document.createElement("div");
+    square.className = "square" + ((n % 8 + Math.floor(n / 8)) % 2 === 0 ? " light" : "") + (name === move.from || name === move.to ? " used" : "");
+    const piece = position.get(name);
+    if (piece) {
+      const glyph = document.createElement("span");
+      glyph.className = `piece ${piece.color}`;
+      glyph.textContent = GLYPHS[piece.type] + "\uFE0E";
+      square.appendChild(glyph);
+    }
+    board.appendChild(square);
+  }
+  board.appendChild(canvas);
+}
+
+function mousePath(move) {
+  const path = move.points.map(([x, y, t]) => ({ x, y, t }));
+  if (move.start) path.unshift({ ...move.start, t: 0 });
+  path.push({ ...move.pick, click: true }, { ...move.place, click: true });
+  return path.map((point, order) => ({ ...point, order })).sort((a, b) => a.t - b.t || a.order - b.order);
+}
+
+function drawPath(move, path, count) {
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+  pen.save();
+  pen.translate(PATH_MARGIN, PATH_MARGIN);
+  pen.lineWidth = 3;
+  pen.lineCap = "round";
+  for (let i = 1; i < count; i++) {
+    const from = path[i - 1];
+    const to = path[i];
+    const jump = Math.hypot(to.x - from.x, to.y - from.y) > JUMP_PIXELS;
+    pen.strokeStyle = jump ? "#d1242f" : to.t <= move.pick.t ? "#0969da" : "#8250df";
+    pen.setLineDash(jump ? [8, 7] : []);
+    pen.beginPath();
+    pen.moveTo(from.x, from.y);
+    pen.lineTo(to.x, to.y);
+    pen.stroke();
+  }
+  pen.setLineDash([]);
+  path.slice(0, count).filter(point => point.click).forEach((point, i) => {
+    pen.fillStyle = i === 0 ? "#0969da" : "#8250df";
+    pen.strokeStyle = "#fff";
+    pen.lineWidth = 2;
+    pen.beginPath();
+    pen.arc(point.x, point.y, 9, 0, Math.PI * 2);
+    pen.fill();
+    pen.stroke();
+  });
+  const last = path[count - 1];
+  if (count < path.length && last) {
+    pen.fillStyle = "#000";
+    pen.beginPath();
+    pen.arc(last.x, last.y, 5, 0, Math.PI * 2);
+    pen.fill();
+  }
+  pen.restore();
+}
+
+function addLine(text, className) {
+  const line = document.createElement("p");
+  line.textContent = text;
+  if (className) line.className = className;
+  document.getElementById("moveInfo").appendChild(line);
+}
+
+function showMove(i) {
+  cancelAnimationFrame(animation);
+  selected = i;
+  const move = open.session.moves[i];
+  drawBoard(open, i);
+  const path = mousePath(move);
+  drawPath(move, path, path.length);
+
+  document.getElementById("moveInfo").innerHTML = "";
+  addLine(`Move ${i + 1}: ${move.san}`, open.reasons[i].length ? "flag" : "ok");
+  open.reasons[i].forEach(reason => addLine(reason, "flag"));
+  if (!open.reasons[i].length) addLine("Nothing odd about this move");
+  addLine(`Whole move: ${seconds(move.place.t)} (this player's usual: ${seconds(typical(m => m.place.t))})`);
+  addLine(`Pick up to put down: ${seconds(move.place.t - move.pick.t)} (usual: ${seconds(typical(m => m.place.t - m.pick.t))})`);
+  addLine(`Mouse points: ${move.points.length} (usual: ${Math.round(typical(m => m.points.length))})`);
+  (move.away || []).filter(visit => visit.back !== null).forEach(visit => {
+    addLine(`Away for ${seconds(visit.back - visit.left)}, moved ${seconds(move.place.t - visit.back)} after coming back`);
+  });
+  const quality = open.quality[i];
+  if (quality) addLine(`Stockfish: ${quality.best ? "played the best move" : `lost ${(quality.loss / 100).toFixed(1)} pawns`}${quality.hard ? ", and it was a hard one to find" : ""}`);
+
+  const items = document.querySelectorAll(".move");
+  items.forEach((row, n) => row.classList.toggle("selected", n === i));
+  const list = document.getElementById("moves");
+  const row = items[i];
+  if (row.offsetTop - list.offsetTop < list.scrollTop || row.offsetTop - list.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop - list.offsetTop - 60;
+}
+
+function playMouse() {
+  cancelAnimationFrame(animation);
+  const move = open.session.moves[selected];
+  const path = mousePath(move);
+  const times = [0];
+  for (let i = 1; i < path.length; i++) times.push(times[i - 1] + Math.min(LONGEST_PAUSE, path[i].t - path[i - 1].t));
+  const began = performance.now();
+  let count = 1;
+  const step = () => {
+    const now = performance.now() - began;
+    while (count < path.length && times[count] <= now) count++;
+    drawPath(move, path, count);
+    if (count < path.length) animation = requestAnimationFrame(step);
+  };
+  step();
+}
+
+function readGame(name, text) {
+  const session = JSON.parse(text);
+  if (session.type !== "chess" || !session.pgn || !session.moves.length) throw new Error("type");
+  const position = new ChessLib.Chess();
+  position.loadPgn(session.pgn);
+  const positions = position.history({ verbose: true }).filter(move => move.color === "w").map(move => move.before);
+  if (positions.length !== session.moves.length) throw new Error("moves");
+  return { name, session, positions, result: analyse(session), reasons: explainMoves(session), quality: {} };
+}
+
+async function addFiles(files) {
   const run = ++currentRun;
-  document.getElementById("report").hidden = true;
-  const games = [];
   const skipped = [];
-  for (const file of event.target.files) {
+  for (const file of files) {
     try {
-      const session = JSON.parse(await file.text());
-      if (session.type !== "chess" || !session.pgn) throw new Error("type");
-      games.push({ name: file.name, session, result: analyse(session) });
+      const game = readGame(file.name, await file.text());
+      games = games.filter(other => other.name !== game.name).concat(game);
     } catch {
       skipped.push(file.name);
     }
   }
+  if (run !== currentRun) return;
   const note = skipped.length ? ` Skipped ${skipped.length} file${skipped.length > 1 ? "s that are" : " that is"} not a chess game.` : "";
   if (!games.length) {
     progress.textContent = "Choose at least one saved chess game." + note;
     return;
   }
 
-  showMouse(games);
+  showMouse();
+  const worst = games.filter(game => game.result && game.result.count).sort((a, b) => b.result.count - a.result.count)[0];
+  if (worst) openGame(worst, false);
+  else {
+    open = null;
+    document.getElementById("closer").hidden = true;
+  }
+
   document.getElementById("quality").innerHTML = "";
-  const total = games.reduce((sum, game) => sum + game.session.moves.length, 0);
+  const waiting = games.filter(game => !game.checked);
+  const total = waiting.reduce((sum, game) => sum + game.session.moves.length, 0);
   let done = 0;
   let engine = null;
-  const results = [];
   try {
-    engine = new Engine();
-    await engine.start();
-    for (const game of games) {
-      results.push(...await checkMoves(engine, game.session, () => {
+    if (waiting.length) {
+      engine = new Engine();
+      await engine.start();
+    }
+    for (const game of waiting) {
+      const results = await checkMoves(engine, game.session, () => {
         done++;
         if (run === currentRun) progress.textContent = `Checking move ${done} of ${total} with Stockfish...${note}`;
-      }));
+      });
       if (run !== currentRun) return;
+      results.forEach(result => game.quality[result.index] = result);
+      game.checked = true;
+      if (open === game) showMove(selected);
     }
-    progress.textContent = `Checked ${total} moves in ${games.length} game${games.length > 1 ? "s" : ""}.${note}`;
-    showQuality(results);
+    const moves = games.reduce((sum, game) => sum + game.session.moves.length, 0);
+    progress.textContent = `Checked ${moves} moves in ${games.length} game${games.length > 1 ? "s" : ""}.${note}`;
+    showQuality(games.flatMap(game => Object.values(game.quality)));
   } catch {
     if (run === currentRun) progress.textContent = "Stockfish could not start, so move quality was not checked. Open this page from the website, not from your folder." + note;
   } finally {
     if (engine) engine.stop();
   }
+}
+
+const drop = document.getElementById("drop");
+const fileInput = document.getElementById("files");
+fileInput.addEventListener("change", () => {
+  const files = [...fileInput.files];
+  fileInput.value = "";
+  if (files.length) addFiles(files);
+});
+["dragenter", "dragover"].forEach(name => drop.addEventListener(name, event => {
+  event.preventDefault();
+  drop.classList.add("over");
+}));
+["dragleave", "drop"].forEach(name => drop.addEventListener(name, () => drop.classList.remove("over")));
+drop.addEventListener("drop", event => {
+  event.preventDefault();
+  addFiles([...event.dataTransfer.files]);
+});
+document.getElementById("clear").addEventListener("click", () => {
+  currentRun++;
+  games = [];
+  open = null;
+  cancelAnimationFrame(animation);
+  progress.textContent = "";
+  document.getElementById("report").hidden = true;
+  document.getElementById("closer").hidden = true;
+});
+document.getElementById("previous").addEventListener("click", () => showMove(Math.max(0, selected - 1)));
+document.getElementById("next").addEventListener("click", () => showMove(Math.min(open.session.moves.length - 1, selected + 1)));
+document.getElementById("play").addEventListener("click", playMouse);
+document.getElementById("nextOdd").addEventListener("click", () => {
+  const odd = open.reasons.map((reasons, i) => reasons.length ? i : -1).filter(i => i >= 0);
+  if (odd.length) showMove(odd.find(i => i > selected) ?? odd[0]);
 });
 </script>
 </body>

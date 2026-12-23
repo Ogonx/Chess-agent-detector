@@ -54,6 +54,8 @@ One game can be luck, so `player.html` looks at several games from the same play
 - how often they matched the engine's best move
 - how much they lost per move on average
 
+Any game can be opened for a closer look. It shows the board, the recorded mouse path, the time taken and the reasons for each move, next to what is usual for that player. If a game has any reasons, the one with the most opens first.
+
 The move quality numbers never change the result. There is no data yet on what is normal at each rating, and strong players would score high.
 
 ## A near false flag

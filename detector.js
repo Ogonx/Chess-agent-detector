@@ -132,5 +132,31 @@ const ChessAgentDetector = (() => {
     return { total: mouse.length, snaps, teleports, fastHands, handTotal: data.hands.length, aways, awayTotal: data.aways.length, ghosts, straight, spread, ratio, flags, count: Object.values(flags).filter(Boolean).length };
   }
 
-  return { analyse, distance, average, percentile, MIN_CLICKS, MIN_TIMED_MOVES };
+  function biggestJump(item) {
+    const path = item.start ? [item.start, ...item.points, item.click] : [...item.points, item.click];
+    let biggest = 0;
+    for (let i = 1; i < path.length; i++) biggest = Math.max(biggest, distance(path[i], path[i - 1]));
+    return biggest;
+  }
+
+  function explainMoves(session) {
+    return session.moves.map((move, i) => {
+      const reasons = [];
+      const [pick, place] = readChess({ moves: [move, move] }).clicks.slice(1);
+      const parts = i === 0 ? [["put down", place]] : [["pick up", pick], ["put down", place]];
+      if (move.pointer === "mouse") {
+        parts.forEach(([name, item]) => {
+          if (isGhost(item)) reasons.push(`No mouse movement before the ${name} click`);
+          else if (isSnap(item)) reasons.push(`Mouse jumped ${Math.round(biggestJump(item))} px onto the ${name} spot`);
+          else if (isTeleport(item)) reasons.push(`Mouse jumped ${Math.round(biggestJump(item))} px on the way to the ${name} spot`);
+        });
+        const hand = move.place.t - move.pick.t;
+        if (i > 0 && hand < FAST_HAND_MS) reasons.push(`Put down ${Math.round(hand)} ms after picking up`);
+      }
+      if (i > 0 && move.away && leftThenMoved(move)) reasons.push("Left the page, came back and moved");
+      return reasons;
+    });
+  }
+
+  return { analyse, explainMoves, distance, average, percentile, MIN_CLICKS, MIN_TIMED_MOVES };
 })();
