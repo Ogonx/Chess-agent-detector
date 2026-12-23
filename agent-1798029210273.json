@@ -1,0 +1,326 @@
+{
+  "label": "agent",
+  "date": "2026-12-23T12:33:09.576Z",
+  "rounds": [
+    {
+      "target": 13,
+      "click": {
+        "x": 384,
+        "y": 104,
+        "t": 639.4
+      },
+      "points": [
+        {
+          "x": 384,
+          "y": 104,
+          "t": 605.8
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 15,
+      "click": {
+        "x": 524,
+        "y": 104,
+        "t": 852.8
+      },
+      "points": [
+        {
+          "x": 524,
+          "y": 104,
+          "t": 822.4
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 24,
+      "click": {
+        "x": 34,
+        "y": 244,
+        "t": 871.4
+      },
+      "points": [
+        {
+          "x": 34,
+          "y": 244,
+          "t": 825.8
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 31,
+      "click": {
+        "x": 524,
+        "y": 244,
+        "t": 850.8
+      },
+      "points": [
+        {
+          "x": 524,
+          "y": 244,
+          "t": 820
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 58,
+      "click": {
+        "x": 174,
+        "y": 524,
+        "t": 842
+      },
+      "points": [
+        {
+          "x": 174,
+          "y": 524,
+          "t": 810.8
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 50,
+      "click": {
+        "x": 174,
+        "y": 454,
+        "t": 839.6
+      },
+      "points": [
+        {
+          "x": 174,
+          "y": 454,
+          "t": 808.2
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 61,
+      "click": {
+        "x": 384,
+        "y": 524,
+        "t": 834
+      },
+      "points": [
+        {
+          "x": 384,
+          "y": 524,
+          "t": 803.2
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 11,
+      "click": {
+        "x": 244,
+        "y": 104,
+        "t": 851.1
+      },
+      "points": [
+        {
+          "x": 244,
+          "y": 104,
+          "t": 819.8
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 56,
+      "click": {
+        "x": 34,
+        "y": 524,
+        "t": 855.2
+      },
+      "points": [
+        {
+          "x": 34,
+          "y": 524,
+          "t": 824.4
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 25,
+      "click": {
+        "x": 104,
+        "y": 244,
+        "t": 832.6
+      },
+      "points": [
+        {
+          "x": 104,
+          "y": 244,
+          "t": 801
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 8,
+      "click": {
+        "x": 34,
+        "y": 104,
+        "t": 855.5
+      },
+      "points": [
+        {
+          "x": 34,
+          "y": 104,
+          "t": 823.9
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 51,
+      "click": {
+        "x": 244,
+        "y": 454,
+        "t": 854.8
+      },
+      "points": [
+        {
+          "x": 244,
+          "y": 454,
+          "t": 823
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 8,
+      "click": {
+        "x": 34,
+        "y": 104,
+        "t": 877
+      },
+      "points": [
+        {
+          "x": 34,
+          "y": 104,
+          "t": 845.3
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 2,
+      "click": {
+        "x": 174,
+        "y": 34,
+        "t": 853.6
+      },
+      "points": [
+        {
+          "x": 174,
+          "y": 34,
+          "t": 823
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 14,
+      "click": {
+        "x": 454,
+        "y": 104,
+        "t": 847
+      },
+      "points": [
+        {
+          "x": 454,
+          "y": 104,
+          "t": 814.8
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 53,
+      "click": {
+        "x": 384,
+        "y": 454,
+        "t": 844.7
+      },
+      "points": [
+        {
+          "x": 384,
+          "y": 454,
+          "t": 813.8
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 59,
+      "click": {
+        "x": 244,
+        "y": 524,
+        "t": 838.4
+      },
+      "points": [
+        {
+          "x": 244,
+          "y": 524,
+          "t": 807.2
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 42,
+      "click": {
+        "x": 174,
+        "y": 384,
+        "t": 838.4
+      },
+      "points": [
+        {
+          "x": 174,
+          "y": 384,
+          "t": 807.5
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 6,
+      "click": {
+        "x": 454,
+        "y": 34,
+        "t": 831
+      },
+      "points": [
+        {
+          "x": 454,
+          "y": 34,
+          "t": 796.5
+        }
+      ],
+      "straightness": null
+    },
+    {
+      "target": 14,
+      "click": {
+        "x": 454,
+        "y": 104,
+        "t": 863.1
+      },
+      "points": [
+        {
+          "x": 454,
+          "y": 104,
+          "t": 817.4
+        }
+      ],
+      "straightness": null
+    }
+  ]
+}
