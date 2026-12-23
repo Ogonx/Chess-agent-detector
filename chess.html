@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Logger</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1e1f22; color: #eee; font-family: system-ui, sans-serif; display: flex; gap: 32px; flex-wrap: wrap; }
+  #board { position: relative; width: 560px; height: 560px; display: grid; grid-template-columns: repeat(8, 70px); grid-template-rows: repeat(8, 70px); touch-action: none; user-select: none; }
+  .square { position: relative; background: #b58863; display: flex; align-items: center; justify-content: center; }
+  .square.light { background: #f0d9b5; }
+  .square.last { background: #d8c25a; }
+  .square.selected { background: #e8a33d; }
+  .square.hint { background: #3fb950; }
+  .square.legal::after { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; background: rgba(0, 0, 0, 0.3); }
+  .piece { font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif; font-size: 52px; line-height: 70px; pointer-events: none; }
+  .piece.w { color: #fff; -webkit-text-stroke: 1.5px #222; }
+  .piece.b { color: #222; }
+  .piece.dragging { position: relative; z-index: 5; }
+  #panel { width: 440px; }
+  button, select { padding: 8px 14px; margin-right: 8px; font-size: 15px; cursor: pointer; }
+  #scroll { max-height: 400px; overflow-y: auto; margin-top: 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #444; }
+</style>
+</head>
+<body>
+<div id="board"></div>
+<div id="panel">
+  <h2>Chess Logger</h2>
+  <p id="status">Choose who is playing, then press New game.</p>
+  <p>
+    <select id="player">
+      <option value="human">human</option>
+      <option value="agent">AI agent</option>
+      <option value="testbot">test bot (shows green squares)</option>
+    </select>
+    <button id="new">New game</button>
+    <button id="save" disabled>Save data</button>
+  </p>
+  <div id="scroll">
+    <table>
+      <thead><tr><th>#</th><th>Move</th><th>Think (ms)</th><th>Hand (ms)</th><th>Squares</th><th>Points</th><th>How</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</div>
+<script src="chess-lib.js"></script>
+<script>
+const SQUARE_SIZE = 70;
+const REPLY_DELAY = 400;
+const FILES = "abcdefgh";
+const GLYPHS = { p: "\u265F", n: "\u265E", b: "\u265D", r: "\u265C", q: "\u265B", k: "\u265A" };
+const VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+
+const board = document.getElementById("board");
+const statusText = document.getElementById("status");
+const rows = document.getElementById("rows");
+const playerSelect = document.getElementById("player");
+const newButton = document.getElementById("new");
+const saveButton = document.getElementById("save");
+const squares = {};
+
+let game = new ChessLib.Chess();
+let session = null;
+let myTurn = false;
+let selected = null;
+let hint = null;
+let lastMove = null;
+let drag = null;
+let turnStart = 0;
+let turn = null;
+let cursor = null;
+
+for (let i = 0; i < 64; i++) {
+  const column = i % 8;
+  const row = Math.floor(i / 8);
+  const square = document.createElement("div");
+  square.className = (column + row) % 2 === 0 ? "square light" : "square";
+  square.dataset.name = FILES[column] + (8 - row);
+  squares[square.dataset.name] = square;
+  board.appendChild(square);
+}
+
+function round(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function readPointer(event) {
+  const box = board.getBoundingClientRect();
+  return { x: round(event.clientX - box.left), y: round(event.clientY - box.top), t: round(event.timeStamp - turnStart) };
+}
+
+function squareAt(point) {
+  const column = Math.floor(point.x / SQUARE_SIZE);
+  const row = Math.floor(point.y / SQUARE_SIZE);
+  if (column < 0 || column > 7 || row < 0 || row > 7) return null;
+  return FILES[column] + (8 - row);
+}
+
+function squareDistance(from, to) {
+  return round(Math.hypot(FILES.indexOf(from[0]) - FILES.indexOf(to[0]), from[1] - to[1]));
+}
+
+function draw() {
+  const targets = selected ? game.moves({ square: selected, verbose: true }).map(move => move.to) : [];
+  for (const name in squares) {
+    const square = squares[name];
+    const piece = game.get(name);
+    square.innerHTML = piece ? `<span class="piece ${piece.color}">${GLYPHS[piece.type]}\uFE0E</span>` : "";
+    square.classList.toggle("last", lastMove !== null && (lastMove.from === name || lastMove.to === name));
+    square.classList.toggle("selected", selected === name);
+    square.classList.toggle("legal", targets.includes(name));
+    square.classList.toggle("hint", hint !== null && (selected === hint.from ? hint.to : hint.from) === name);
+  }
+}
+
+function evaluate(position) {
+  let score = 0;
+  position.board().forEach((line, row) => line.forEach((piece, column) => {
+    if (!piece) return;
+    const centre = 7 - Math.abs(3.5 - row) - Math.abs(3.5 - column);
+    const value = VALUES[piece.type] + (piece.type === "k" ? 0 : centre * 4);
+    score += piece.color === position.turn() ? value : -value;
+  }));
+  return score;
+}
+
+function search(position, depth, alpha, beta) {
+  if (position.isCheckmate()) return -100000 - depth;
+  if (position.isDraw()) return 0;
+  if (depth === 0) return evaluate(position);
+  const moves = position.moves({ verbose: true }).sort((a, b) => (b.captured ? 1 : 0) - (a.captured ? 1 : 0));
+  for (const move of moves) {
+    position.move(move);
+    const score = -search(position, depth - 1, -beta, -alpha);
+    position.undo();
+    if (score >= beta) return beta;
+    if (score > alpha) alpha = score;
+  }
+  return alpha;
+}
+
+function chooseMove() {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const move of game.moves({ verbose: true })) {
+    game.move(move);
+    const score = -search(game, 1, -Infinity, Infinity) + Math.random() * 20;
+    game.undo();
+    if (score > bestScore) {
+      bestScore = score;
+      best = move;
+    }
+  }
+  return best;
+}
+
+function startTurn() {
+  selected = null;
+  hint = session.source === "testbot" ? chooseMove() : null;
+  myTurn = true;
+  statusText.textContent = game.inCheck() ? "Check. Your move." : "Your move. You are white.";
+  draw();
+  turnStart = performance.now();
+  turn = { start: cursor ? { x: cursor.x, y: cursor.y } : null, points: [], pick: null, firstPick: null, picks: 0, pointer: null };
+}
+
+function describeResult() {
+  if (game.isCheckmate()) return game.turn() === "b" ? "white wins" : "black wins";
+  return "draw";
+}
+
+function endIfOver() {
+  if (!game.isGameOver()) return false;
+  myTurn = false;
+  hint = null;
+  session.result = describeResult();
+  statusText.textContent = `Game over: ${session.result}. Press Save data.`;
+  draw();
+  return true;
+}
+
+function reply() {
+  const move = chooseMove();
+  game.move(move);
+  lastMove = move;
+  if (!endIfOver()) startTurn();
+}
+
+function pick(name, point, event) {
+  selected = name;
+  turn.pick = point;
+  turn.firstPick = turn.firstPick || point;
+  turn.picks++;
+  turn.pointer = event.pointerType;
+  draw();
+}
+
+function place(name, point, method) {
+  const legalMoves = game.moves({ verbose: true });
+  const wanted = legalMoves.find(move => move.from === selected && move.to === name);
+  if (!wanted) return false;
+
+  const recapture = lastMove !== null && Boolean(lastMove.captured) && lastMove.to === name;
+  const move = game.move({ from: selected, to: name, promotion: "q" });
+  const record = {
+    san: move.san,
+    from: move.from,
+    to: move.to,
+    piece: move.piece,
+    captured: move.captured || null,
+    recapture,
+    legalMoves: legalMoves.length,
+    squares: squareDistance(move.from, move.to),
+    method,
+    pointer: turn.pointer,
+    picks: turn.picks,
+    thinkTime: turn.firstPick.t,
+    handTime: round(point.t - turn.pick.t),
+    start: turn.start,
+    pick: turn.pick,
+    place: point,
+    points: turn.points
+  };
+  session.moves.push(record);
+  addRow(record);
+
+  myTurn = false;
+  selected = null;
+  hint = null;
+  lastMove = move;
+  saveButton.disabled = false;
+  draw();
+  if (!endIfOver()) {
+    statusText.textContent = "Computer is thinking...";
+    setTimeout(reply, REPLY_DELAY);
+  }
+  return true;
+}
+
+function addRow(record) {
+  const row = rows.insertRow(0);
+  [session.moves.length, record.san, Math.round(record.thinkTime), Math.round(record.handTime), record.squares, record.points.length, record.method].forEach(value => {
+    row.insertCell().textContent = value;
+  });
+}
+
+function endDrag() {
+  if (!drag) return;
+  const piece = squares[drag.name].querySelector(".piece");
+  if (piece) {
+    piece.classList.remove("dragging");
+    piece.style.transform = "";
+  }
+  drag = null;
+}
+
+window.addEventListener("pointermove", event => {
+  const events = event.getCoalescedEvents ? event.getCoalescedEvents() : [];
+  (events.length ? events : [event]).forEach(item => {
+    const point = readPointer(item);
+    cursor = point;
+    if (myTurn && point.t >= 0) turn.points.push([point.x, point.y, point.t]);
+  });
+  if (!drag) return;
+  const piece = squares[drag.name].querySelector(".piece");
+  if (!piece) return;
+  piece.classList.add("dragging");
+  piece.style.transform = `translate(${cursor.x - drag.point.x}px, ${cursor.y - drag.point.y}px)`;
+});
+
+board.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  const point = readPointer(event);
+  cursor = point;
+  if (!myTurn) return;
+  if (event.target.hasPointerCapture && event.target.hasPointerCapture(event.pointerId)) event.target.releasePointerCapture(event.pointerId);
+  const name = squareAt(point);
+  if (!name) return;
+  if (selected && name !== selected && place(name, point, "click")) return;
+  const piece = game.get(name);
+  if (piece && piece.color === "w") {
+    if (name !== selected) pick(name, point, event);
+    drag = { name, point };
+  } else {
+    selected = null;
+    draw();
+  }
+});
+
+window.addEventListener("pointerup", event => {
+  if (!drag) return;
+  const from = drag.name;
+  const point = readPointer(event);
+  const name = squareAt(point);
+  endDrag();
+  if (myTurn && name && name !== from) place(name, point, "drag");
+});
+
+window.addEventListener("pointercancel", endDrag);
+
+newButton.addEventListener("click", () => {
+  if (session && !myTurn && !session.result) return;
+  const source = playerSelect.value;
+  game = new ChessLib.Chess();
+  lastMove = null;
+  rows.innerHTML = "";
+  saveButton.disabled = true;
+  session = { type: "chess", version: 1, label: source === "human" ? "human" : "agent", source, date: new Date().toISOString(), result: null, moves: [] };
+  startTurn();
+});
+
+saveButton.addEventListener("click", () => {
+  const data = { ...session, result: session.result || "unfinished", pgn: game.pgn() };
+  const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `chess-${session.source}-${Date.now()}.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+
+draw();
+</script>
+</body>
+</html>
