@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Agent Detector</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1e1f22; color: #eee; font-family: system-ui, sans-serif; }
+  table { margin-top: 20px; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 14px; border-bottom: 1px solid #444; }
+  .flag { color: #ff7b72; font-weight: 600; }
+  .ok { color: #7ee787; }
+  .check { color: #e3b341; font-weight: 600; }
+  input { font-size: 15px; }
+</style>
+</head>
+<body>
+<h2>Chess Agent Detector</h2>
+<p>Choose one or more saved .json files. A flag means a person should look at the game. It is not proof of cheating.</p>
+<input id="files" type="file" accept=".json" multiple>
+<table>
+  <thead><tr><th>File</th><th>Label</th><th>Snaps</th><th>Ghost clicks</th><th>Landing spread</th><th>Straight moves</th><th>Verdict</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+const SNAP_PIXELS = 40;
+const SNAP_SHARE = 0.25;
+const GHOST_SHARE = 0.25;
+const MIN_SPREAD = 3;
+const STRAIGHT_LIMIT = 0.985;
+const STRAIGHT_SHARE = 0.5;
+const MIN_MOVES = 10;
+const SQUARE_SIZE = 70;
+
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function average(values) {
+  return values.reduce((total, value) => total + value, 0) / values.length;
+}
+
+function biggestStep(previousClick, round) {
+  const path = [previousClick, ...round.points, round.click];
+  let biggest = 0;
+  for (let i = 1; i < path.length; i++) biggest = Math.max(biggest, distance(path[i], path[i - 1]));
+  return biggest;
+}
+
+function landingSpot(round) {
+  const column = round.target % 8;
+  const row = Math.floor(round.target / 8);
+  return { x: round.click.x - column * SQUARE_SIZE, y: round.click.y - row * SQUARE_SIZE };
+}
+
+function landingSpread(moves) {
+  const spots = moves.map(landingSpot);
+  const centre = { x: average(spots.map(s => s.x)), y: average(spots.map(s => s.y)) };
+  return median(spots.map(s => distance(s, centre)));
+}
+
+function analyse(session) {
+  const moves = session.rounds.slice(1);
+  if (moves.length < MIN_MOVES) return null;
+
+  const ghosts = moves.filter(m => m.points.length === 0).length;
+  const snaps = moves.filter((m, i) => m.points.length > 0 && biggestStep(session.rounds[i].click, m) > SNAP_PIXELS).length;
+  const straight = moves.filter(m => m.straightness !== null && m.straightness >= STRAIGHT_LIMIT).length;
+  const spread = landingSpread(moves);
+
+  const flags = {
+    snap: snaps / moves.length >= SNAP_SHARE,
+    ghost: ghosts / moves.length >= GHOST_SHARE,
+    spread: spread < MIN_SPREAD,
+    straight: straight / moves.length >= STRAIGHT_SHARE
+  };
+  return { total: moves.length, snaps, ghosts, straight, spread, flags, count: Object.values(flags).filter(Boolean).length };
+}
+
+function addCell(row, text, className) {
+  const cell = row.insertCell();
+  cell.textContent = text;
+  if (className) cell.className = className;
+}
+
+function addResult(name, session) {
+  const row = document.getElementById("rows").insertRow();
+  addCell(row, name);
+  addCell(row, session.label);
+  const result = analyse(session);
+  if (!result) {
+    addCell(row, `Needs at least ${MIN_MOVES + 1} clicks`);
+    return;
+  }
+  const colour = flagged => flagged ? "flag" : "ok";
+  addCell(row, `${result.snaps} / ${result.total}`, colour(result.flags.snap));
+  addCell(row, `${result.ghosts} / ${result.total}`, colour(result.flags.ghost));
+  addCell(row, `${result.spread.toFixed(1)} px`, colour(result.flags.spread));
+  addCell(row, `${result.straight} / ${result.total}`, colour(result.flags.straight));
+  if (result.count >= 2) addCell(row, `Suspicious (${result.count} flags)`, "flag");
+  else if (result.count === 1) addCell(row, "Worth a look (1 flag)", "check");
+  else addCell(row, "Looks human", "ok");
+}
+
+document.getElementById("files").addEventListener("change", async event => {
+  document.getElementById("rows").innerHTML = "";
+  for (const file of event.target.files) {
+    try {
+      addResult(file.name, JSON.parse(await file.text()));
+    } catch {
+      addCell(document.getElementById("rows").insertRow(), `${file.name}: could not read this file`, "flag");
+    }
+  }
+});
+</script>
+</body>
+</html>
