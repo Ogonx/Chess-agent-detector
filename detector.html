@@ -19,68 +19,104 @@
 <p>Choose one or more saved .json files. A flag means a person should look at the game. It is not proof of cheating.</p>
 <input id="files" type="file" accept=".json" multiple>
 <table>
-  <thead><tr><th>File</th><th>Label</th><th>Snaps</th><th>Ghost clicks</th><th>Landing spread</th><th>Straight moves</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>File</th><th>Label</th><th>Snaps</th><th>Ghost clicks</th><th>Landing spread</th><th>Straight paths</th><th>Slow / fast moves</th><th>Verdict</th></tr></thead>
   <tbody id="rows"></tbody>
 </table>
 <script>
+const SQUARE_SIZE = 70;
+const MIN_CLICKS = 10;
+const MIN_TIMED_MOVES = 15;
 const SNAP_PIXELS = 40;
+const LANDING_ZONE = 10;
 const SNAP_SHARE = 0.25;
 const GHOST_SHARE = 0.25;
 const MIN_SPREAD = 3;
 const STRAIGHT_LIMIT = 0.985;
 const STRAIGHT_SHARE = 0.5;
-const MIN_MOVES = 10;
-const SQUARE_SIZE = 70;
+const STEADY_RATIO = 2.5;
 
 function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 function average(values) {
   return values.reduce((total, value) => total + value, 0) / values.length;
 }
 
-function biggestStep(previousClick, round) {
-  const path = [previousClick, ...round.points, round.click];
-  let biggest = 0;
-  for (let i = 1; i < path.length; i++) biggest = Math.max(biggest, distance(path[i], path[i - 1]));
-  return biggest;
+function percentile(values, share) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const position = (sorted.length - 1) * share;
+  const low = Math.floor(position);
+  const high = Math.ceil(position);
+  return sorted[low] + (sorted[high] - sorted[low]) * (position - low);
 }
 
-function landingSpot(round) {
-  const column = round.target % 8;
-  const row = Math.floor(round.target / 8);
-  return { x: round.click.x - column * SQUARE_SIZE, y: round.click.y - row * SQUARE_SIZE };
+function readSquareTest(session) {
+  const clicks = session.rounds.slice(1).map((round, i) => ({
+    start: session.rounds[i].click,
+    points: round.points,
+    click: round.click,
+    touch: false
+  }));
+  return { clicks, times: [] };
 }
 
-function landingSpread(moves) {
-  const spots = moves.map(landingSpot);
+function readChess(session) {
+  const clicks = [];
+  session.moves.forEach(move => {
+    const points = move.points.map(([x, y, t]) => ({ x, y, t }));
+    const touch = move.pointer !== "mouse";
+    clicks.push({ start: move.start, points: points.filter(p => p.t <= move.pick.t), click: move.pick, touch });
+    clicks.push({ start: move.pick, points: points.filter(p => p.t > move.pick.t && p.t <= move.place.t), click: move.place, touch });
+  });
+  return { clicks: clicks.slice(1), times: session.moves.slice(1).map(move => move.place.t) };
+}
+
+function isSnap(item) {
+  if (item.points.length === 0) return false;
+  const path = item.start ? [item.start, ...item.points, item.click] : [...item.points, item.click];
+  let i = path.length - 1;
+  while (i > 0 && distance(path[i - 1], item.click) <= LANDING_ZONE) i--;
+  return i > 0 && distance(path[i - 1], path[i]) > SNAP_PIXELS;
+}
+
+function isStraight(item) {
+  if (item.points.length < 5) return false;
+  const path = [...item.points, item.click];
+  let travelled = 0;
+  for (let i = 1; i < path.length; i++) travelled += distance(path[i], path[i - 1]);
+  return travelled > 0 && distance(path[0], item.click) / travelled >= STRAIGHT_LIMIT;
+}
+
+function isGhost(item) {
+  return item.points.length === 0 && (!item.start || distance(item.start, item.click) > LANDING_ZONE);
+}
+
+function landingSpread(clicks) {
+  const spots = clicks.map(item => ({ x: item.click.x % SQUARE_SIZE, y: item.click.y % SQUARE_SIZE }));
   const centre = { x: average(spots.map(s => s.x)), y: average(spots.map(s => s.y)) };
-  return median(spots.map(s => distance(s, centre)));
+  return percentile(spots.map(s => distance(s, centre)), 0.5);
 }
 
 function analyse(session) {
-  const moves = session.rounds.slice(1);
-  if (moves.length < MIN_MOVES) return null;
+  const data = session.type === "chess" ? readChess(session) : readSquareTest(session);
+  const mouse = data.clicks.filter(item => !item.touch);
+  if (mouse.length < MIN_CLICKS) return null;
 
-  const ghosts = moves.filter(m => m.points.length === 0).length;
-  const snaps = moves.filter((m, i) => m.points.length > 0 && biggestStep(session.rounds[i].click, m) > SNAP_PIXELS).length;
-  const straight = moves.filter(m => m.straightness !== null && m.straightness >= STRAIGHT_LIMIT).length;
-  const spread = landingSpread(moves);
+  const snaps = mouse.filter(isSnap).length;
+  const ghosts = mouse.filter(isGhost).length;
+  const straight = mouse.filter(isStraight).length;
+  const spread = landingSpread(mouse);
+  const ratio = data.times.length >= MIN_TIMED_MOVES ? percentile(data.times, 0.9) / percentile(data.times, 0.1) : null;
 
   const flags = {
-    snap: snaps / moves.length >= SNAP_SHARE,
-    ghost: ghosts / moves.length >= GHOST_SHARE,
+    snap: snaps / mouse.length >= SNAP_SHARE,
+    ghost: ghosts / mouse.length >= GHOST_SHARE,
     spread: spread < MIN_SPREAD,
-    straight: straight / moves.length >= STRAIGHT_SHARE
+    straight: straight / mouse.length >= STRAIGHT_SHARE,
+    steady: ratio !== null && ratio < STEADY_RATIO
   };
-  return { total: moves.length, snaps, ghosts, straight, spread, flags, count: Object.values(flags).filter(Boolean).length };
+  return { total: mouse.length, snaps, ghosts, straight, spread, ratio, flags, count: Object.values(flags).filter(Boolean).length };
 }
 
 function addCell(row, text, className) {
@@ -90,12 +126,12 @@ function addCell(row, text, className) {
 }
 
 function addResult(name, session) {
+  const result = analyse(session);
   const row = document.getElementById("rows").insertRow();
   addCell(row, name);
   addCell(row, session.label);
-  const result = analyse(session);
   if (!result) {
-    addCell(row, `Needs at least ${MIN_MOVES + 1} clicks`);
+    addCell(row, `Needs at least ${MIN_CLICKS} mouse clicks`);
     return;
   }
   const colour = flagged => flagged ? "flag" : "ok";
@@ -103,6 +139,8 @@ function addResult(name, session) {
   addCell(row, `${result.ghosts} / ${result.total}`, colour(result.flags.ghost));
   addCell(row, `${result.spread.toFixed(1)} px`, colour(result.flags.spread));
   addCell(row, `${result.straight} / ${result.total}`, colour(result.flags.straight));
+  if (result.ratio === null) addCell(row, "not tested");
+  else addCell(row, `${result.ratio.toFixed(1)}x`, colour(result.flags.steady));
   if (result.count >= 2) addCell(row, `Suspicious (${result.count} flags)`, "flag");
   else if (result.count === 1) addCell(row, "Worth a look (1 flag)", "check");
   else addCell(row, "Looks human", "ok");

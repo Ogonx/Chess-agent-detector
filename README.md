@@ -2,61 +2,70 @@
 
 AI agents can now control a mouse and play online chess for someone. This project tests whether they can be caught by how the mouse moves.
 
-**Work in progress.** So far there is a mouse logger, a test bot with three movement styles, and a first rule-based detector. There is no real chess board yet.
+**Work in progress.** So far there is a square clicking test, a chess board that logs every move, a test bot with three movement styles, and a rule-based detector.
 
 ## How it works
 
-A green square lights up on an 8x8 board and has to be clicked, 20 times per run. The logger saves the mouse path and every click. The detector then checks each run for four things:
+The pages save the mouse path and every click. On the chess board, each move has two clicks: picking the piece up and putting it down. The detector then checks each file for five things:
 
 | Rule | What it looks for |
 |---|---|
-| Snap | One step of more than 40 px in at least 25% of moves |
-| Ghost click | A click with no mouse movement before it in at least 25% of moves |
+| Snap | A step of more than 40 px that lands on the spot that gets clicked, in at least 25% of clicks |
+| Ghost click | A click with no mouse movement before it, in at least 25% of clicks |
 | Landing spread | Clicks landing on almost the same spot in every square (under 3 px) |
-| Straight moves | At least half of the moves are almost perfectly straight |
+| Straight paths | At least half of the paths are almost perfectly straight |
+| Slow / fast moves | Chess only. Slow moves take less than 2.5 times as long as fast ones (90th and 10th percentile) |
 
 One flag means worth a look. Two or more means suspicious. A person should always make the final call.
 
 ## Results so far
 
-The first click of each run is left out.
+The first click of each file is left out.
 
-| Run | Snaps | Landing spread | Straight moves | Verdict |
-|---|---|---|---|---|
-| Human, 5 runs | 0 / 95 | 11.2 to 20.7 px | 0 / 95 | Looks human |
-| Jump bot | 19 / 19 | 0.0 px | 0 / 19 | Suspicious |
-| Glide bot | 0 / 19 | 0.0 px | 19 / 19 | Suspicious |
-| Wander then snap bot | 19 / 19 | 0.0 px | 0 / 19 | Suspicious |
+| File | Snaps | Landing spread | Straight paths | Slow / fast | Verdict |
+|---|---|---|---|---|---|
+| Human, square test, 7 runs | 0 / 133 | 6.2 to 20.7 px | 0 / 133 | not tested | Looks human |
+| Human, chess, 74 moves | 1 / 147 | 9.9 px | 0 / 147 | 25.5x | Looks human |
+| Jump bot, square test | 19 / 19 | 0.0 px | 0 / 19 | not tested | Suspicious |
+| Glide bot, square test | 0 / 19 | 0.0 px | 19 / 19 | not tested | Suspicious |
+| Wander then snap bot, square test | 19 / 19 | 0.0 px | 0 / 19 | not tested | Suspicious |
+| Wander then snap bot, chess, 20 moves | 39 / 39 | 0.0 px | 0 / 39 | 1.4x | Suspicious |
 
-No run has triggered the ghost click rule yet.
+No recorded file has triggered the ghost click rule yet.
+
+## A near false flag
+
+The first snap rule counted any step over 40 px. In my first chess game, 18 of 73 moves had one, just under the 25% limit, even though I was playing by hand. 16 came from a bug where the page froze while the computer was thinking and lost track of the cursor. The others came from the mouse leaving the window and coming back. The bug is fixed, and the rule now only counts a big step if it lands on the spot that gets clicked.
 
 ## Limits
 
-- The rules were chosen after looking at these same runs, so this is not a fair test yet. It needs new data.
+- Most rules were chosen or changed after looking at these same files, so this is not a fair test yet. It needs new data.
 - All the human data comes from one person, me, so the false positive rate is unknown.
-- The bots are stand-ins I wrote. They have not been compared with a real AI agent yet.
+- The bots are stand-ins I wrote. They have not been compared with a real AI agent yet, and their timing comes from pauses in my own code.
+- The timing rule is based on one human game. Fast games with little thinking time may need a different limit.
 - Mice that report less often leave bigger gaps between points, so the 40 px limit may need to change.
 - Mouse data cannot catch someone who is told the move and plays it by hand.
 
 ## What is in here
 
-- `index.html`: the board and mouse logger
+- `index.html`: the square clicking test
+- `chess.html`: the chess board and move logger, with a simple computer opponent
+- `chess-lib.js`: the chess rules, from [chess.js](https://github.com/jhlywa/chess.js)
 - `detector.html`: the detector
-- `ChessBot/`: the test bot, written in C++ with the Windows API. It only looks for the green square on the logger page and does not play chess.
+- `ChessBot/`: the test bot, written in C++ with the Windows API. It only clicks green squares. In test bot mode, the chess page chooses the moves and lights them up.
 - `Human Data/` and `Agent Data/`: the recorded runs
 
 ## Running it
 
-1. Open `index.html` in a browser and choose human or agent.
-2. For a human run, press Start and click the green squares.
-3. For a bot run, build `ChessBot/ChessBot.sln` in Visual Studio on Windows, run it, pick a mode, then press Start on the page and let go of the mouse.
+1. Open `index.html` or `chess.html` in a browser and choose who is playing.
+2. For a human run, press Start or New game and play.
+3. For a bot run, build `ChessBot/ChessBot.sln` in Visual Studio on Windows, run it, pick a mode, then press Start or New game on the page and let go of the mouse.
 4. Press Save data.
 5. Open `detector.html` and choose the saved files.
 
 ## Next
 
-- [ ] A real chess board that records both clicks of each move
-- [ ] Move timing rules
+- [ ] Compare moves with Stockfish
 - [ ] Human data from other people and other mice
 - [ ] Runs from a real AI agent
 - [ ] False positive rate measured on people the detector has not seen

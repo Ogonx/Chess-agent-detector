@@ -17,7 +17,7 @@
   .piece.w { color: #fff; -webkit-text-stroke: 1.5px #222; }
   .piece.b { color: #222; }
   .piece.dragging { position: relative; z-index: 5; }
-  #panel { width: 440px; }
+  #panel { width: 500px; }
   button, select { padding: 8px 14px; margin-right: 8px; font-size: 15px; cursor: pointer; }
   #scroll { max-height: 400px; overflow-y: auto; margin-top: 16px; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
@@ -40,7 +40,7 @@
   </p>
   <div id="scroll">
     <table>
-      <thead><tr><th>#</th><th>Move</th><th>Think (ms)</th><th>Hand (ms)</th><th>Squares</th><th>Points</th><th>How</th></tr></thead>
+      <thead><tr><th>#</th><th>Move</th><th>Total (ms)</th><th>To pick up (ms)</th><th>To put down (ms)</th><th>Squares</th><th>Points</th><th>How</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>
@@ -159,6 +159,10 @@ function chooseMove() {
 function startTurn() {
   selected = null;
   hint = session.source === "testbot" ? chooseMove() : null;
+  requestAnimationFrame(() => setTimeout(beginTurn));
+}
+
+function beginTurn() {
   myTurn = true;
   statusText.textContent = game.inCheck() ? "Check. Your move." : "Your move. You are white.";
   draw();
@@ -241,7 +245,7 @@ function place(name, point, method) {
 
 function addRow(record) {
   const row = rows.insertRow(0);
-  [session.moves.length, record.san, Math.round(record.thinkTime), Math.round(record.handTime), record.squares, record.points.length, record.method].forEach(value => {
+  [session.moves.length, record.san, Math.round(record.place.t), Math.round(record.thinkTime), Math.round(record.handTime), record.squares, record.points.length, record.method].forEach(value => {
     row.insertCell().textContent = value;
   });
 }
@@ -307,7 +311,8 @@ newButton.addEventListener("click", () => {
   lastMove = null;
   rows.innerHTML = "";
   saveButton.disabled = true;
-  session = { type: "chess", version: 1, label: source === "human" ? "human" : "agent", source, date: new Date().toISOString(), result: null, moves: [] };
+  myTurn = false;
+  session = { type: "chess", version: 2, label: source === "human" ? "human" : "agent", source, date: new Date().toISOString(), result: null, moves: [] };
   startTurn();
 });
 
