@@ -44,12 +44,14 @@
 </head>
 <body>
 <main>
+  <p><a href="index.html">Home</a></p>
   <h2>Player Report</h2>
   <p>Choose every saved chess game from <b>one player</b>. This report helps a person decide. It is not proof of cheating. <a href="detector.html">Check single files</a></p>
   <div id="drop">
     <input id="files" type="file" accept=".json" multiple>
     <button id="clear">Start again</button>
     <p class="muted">Pick several files at once with Ctrl+click, or drag them all in here. You can keep adding more games.</p>
+    <p>No games yet? Try an example: <button id="exampleAgent">AI agent</button> <button id="exampleHuman">Human</button></p>
   </div>
   <p id="progress" class="muted"></p>
   <div id="report" hidden>
@@ -514,7 +516,28 @@ drop.addEventListener("drop", event => {
   event.preventDefault();
   addFiles([...event.dataTransfer.files]);
 });
-document.getElementById("clear").addEventListener("click", () => {
+const EXAMPLES = {
+  agent: ["Agent Data/chess-agent-1798041728651.json", "Agent Data/chess-agent-1798042631963.json"],
+  human: ["Human Data/chess-human-1798036994903.json", "Human Data/chess-human-1798043211201.json"]
+};
+
+async function loadExample(name) {
+  reset();
+  progress.textContent = "Loading the example games...";
+  try {
+    const files = await Promise.all(EXAMPLES[name].map(async path => {
+      const response = await fetch(encodeURI(path));
+      if (!response.ok) throw new Error("missing");
+      return new File([await response.blob()], path.split("/").pop());
+    }));
+    await addFiles(files);
+    if (games.length && !open) openGame(games[0], false);
+  } catch {
+    progress.textContent = "The examples could not load. Open this page from the website, not from your folder.";
+  }
+}
+
+function reset() {
   currentRun++;
   games = [];
   open = null;
@@ -522,7 +545,12 @@ document.getElementById("clear").addEventListener("click", () => {
   progress.textContent = "";
   document.getElementById("report").hidden = true;
   document.getElementById("closer").hidden = true;
-});
+}
+
+document.getElementById("clear").addEventListener("click", reset);
+document.getElementById("exampleAgent").addEventListener("click", () => loadExample("agent"));
+document.getElementById("exampleHuman").addEventListener("click", () => loadExample("human"));
+if (EXAMPLES[new URLSearchParams(location.search).get("example")]) loadExample(new URLSearchParams(location.search).get("example"));
 document.getElementById("previous").addEventListener("click", () => showMove(Math.max(0, selected - 1)));
 document.getElementById("next").addEventListener("click", () => showMove(Math.min(open.session.moves.length - 1, selected + 1)));
 document.getElementById("play").addEventListener("click", playMouse);

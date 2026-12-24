@@ -1,8 +1,14 @@
 # Chess Agent Detector
 
-AI agents can now control a mouse and play online chess for someone. This project tests whether they can be caught by how the mouse moves.
+AI agents can now take over the mouse and play online chess for someone. This tool spots them by how the mouse moves, and shows the reason for every flag.
 
-**Work in progress.** So far there is a square clicking test, a chess board that logs every move, a test bot with three movement styles, a rule-based detector and a report that covers several games.
+**[Try it in your browser](https://ogonx.github.io/Chess-agent-detector/)** or **[see it catch an AI](https://ogonx.github.io/Chess-agent-detector/player.html?example=agent)**
+
+| Human | AI agent |
+|---|---|
+| ![A curved mouse path between two squares](images/human.png) | ![Dashed red lines where the mouse jumped between squares](images/agent.png) |
+
+**Version 1.** You can record a game, check it against eight rules, combine several games from one player and replay the mouse path of any move. It has only been tested on my own games, a test bot I wrote and one AI agent, so do not use it to ban anyone. See [Limits](#limits).
 
 ## How it works
 
@@ -21,7 +27,7 @@ The pages save the mouse path and every click. On the chess board, each move has
 
 One flag means worth a look. Two or more means suspicious. A person should always make the final call.
 
-## Results so far
+## Results
 
 The first click of each file is left out. Verdicts are from the current rules.
 
@@ -68,14 +74,15 @@ The first snap rule counted any step over 40 px. In my first chess game, 18 of 7
 - All the human data comes from one person, me, so the false positive rate is unknown.
 - Only one real AI agent has been tested, and it clicks through its own browser. Other agents may behave differently.
 - An agent that draws a full, human-looking mouse path at a human speed would probably still get through.
-- The timing rule is based on one human game. Fast games with little thinking time may need a different limit.
+- The timing limit was set after one human game. It has held up on my later games, but other people may need a different limit.
 - Mice that report less often leave bigger gaps between points, so the 40 px limit may need to change.
 - Leaving the page is weak evidence on its own. People change music or answer messages. It also misses anyone using a phone or a second screen without clicking on it. This rule has not been tested on a real cheater yet.
 - Mouse data cannot catch someone who is told the move and plays it by hand.
 
 ## What is in here
 
-- `index.html`: the square clicking test
+- `index.html`: the home page
+- `click-test.html`: the square clicking test
 - `chess.html`: the chess board and move logger, with a simple computer opponent
 - `chess-lib.js`: the chess rules, from [chess.js](https://github.com/jhlywa/chess.js)
 - `detector.html`: checks saved files one by one
@@ -83,20 +90,21 @@ The first snap rule counted any step over 40 px. In my first chess game, 18 of 7
 - `detector.js`: the rules, shared by both pages
 - `engine/`: Stockfish for the browser, under its own GPL licence
 - `ChessBot/`: the test bot, written in C++ with the Windows API. It only clicks green squares. In test bot mode, the chess page chooses the moves and lights them up.
-- `Human Data/` and `Agent Data/`: the recorded runs
+- `Human Data/`, `Agent Data/` and `Test Data/`: the recorded runs. `Test Data` holds games where I switched tabs on purpose.
 
 ## Running it
 
-1. Open `index.html` or `chess.html` in a browser and choose who is playing.
+1. Open `click-test.html` or `chess.html` in a browser and choose who is playing.
 2. For a human run, press Start or New game and play.
 3. For a bot run, build `ChessBot/ChessBot.sln` in Visual Studio on Windows, run it, pick a mode, then press Start or New game on the page and let go of the mouse.
 4. Press Save data.
 5. Open `detector.html` and choose the saved files.
 6. For the player report, use the [live page](https://ogonx.github.io/Chess-agent-detector/player.html). The Stockfish part does not work when the file is opened from a folder.
 
-## Next
+## What would make it better
 
-- [ ] Find out what is normal for move quality at each rating
-- [ ] Human data from other people and other mice
-- [ ] More games from other AI agents
-- [ ] False positive rate measured on people the detector has not seen
+- Games from other people and other mice, to measure how often honest players get flagged
+- Games from other AI agents
+- A recorder that other chess sites can add to their own board
+- A server that runs the game, so a player cannot edit their own data
+- Finding out what is normal for move quality at each rating

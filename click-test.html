@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Click Test</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1e1f22; color: #eee; font-family: system-ui, sans-serif; display: flex; gap: 32px; flex-wrap: wrap; }
+  #board { position: relative; width: 560px; height: 560px; display: grid; grid-template-columns: repeat(8, 1fr); }
+  .square { background: #b58863; }
+  .square.light { background: #f0d9b5; }
+  .square.target { background: #3fb950; }
+  #path { position: absolute; inset: 0; pointer-events: none; }
+  #panel { width: 340px; }
+  button { padding: 10px 16px; margin-right: 8px; font-size: 15px; cursor: pointer; }
+  table { margin-top: 16px; border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #444; }
+</style>
+</head>
+<body>
+<div id="board"></div>
+<div id="panel">
+  <h2>Click Test</h2>
+  <p id="status">Press Start, then click each green square.</p>
+  <label>Player <select id="label"><option value="human">human</option><option value="agent">agent</option></select></label>
+  <p><button id="start">Start</button><button id="save" disabled>Save data</button></p>
+  <table>
+    <thead><tr><th>#</th><th>Time (ms)</th><th>Points</th><th>Straightness</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+<script>
+const ROUNDS = 20;
+const SIZE = 560;
+const board = document.getElementById("board");
+const statusText = document.getElementById("status");
+const rows = document.getElementById("rows");
+const startButton = document.getElementById("start");
+const saveButton = document.getElementById("save");
+const labelSelect = document.getElementById("label");
+const squares = [];
+
+for (let i = 0; i < 64; i++) {
+  const square = document.createElement("div");
+  const isLight = (Math.floor(i / 8) + i) % 2 === 0;
+  square.className = isLight ? "square light" : "square";
+  square.dataset.index = i;
+  board.appendChild(square);
+  squares.push(square);
+}
+
+const canvas = document.createElement("canvas");
+canvas.id = "path";
+canvas.width = SIZE;
+canvas.height = SIZE;
+board.appendChild(canvas);
+const ctx = canvas.getContext("2d");
+
+let running = false;
+let target = -1;
+let points = [];
+let roundStart = 0;
+let session = null;
+
+function toPoint(event) {
+  const rect = board.getBoundingClientRect();
+  return {
+    x: Math.round((event.clientX - rect.left) * 10) / 10,
+    y: Math.round((event.clientY - rect.top) * 10) / 10,
+    t: Math.round((event.timeStamp - roundStart) * 10) / 10
+  };
+}
+
+function nextTarget() {
+  if (target >= 0) squares[target].classList.remove("target");
+  let next = target;
+  while (next === target) next = Math.floor(Math.random() * 64);
+  target = next;
+  squares[target].classList.add("target");
+  points = [];
+  roundStart = performance.now();
+}
+
+function straightness(path) {
+  let travelled = 0;
+  for (let i = 1; i < path.length; i++) {
+    travelled += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  }
+  if (travelled === 0) return null;
+  const first = path[0];
+  const last = path[path.length - 1];
+  return Math.hypot(last.x - first.x, last.y - first.y) / travelled;
+}
+
+function drawPath(path) {
+  ctx.clearRect(0, 0, SIZE, SIZE);
+  ctx.fillStyle = "#d00000";
+  ctx.strokeStyle = "#d00000";
+  ctx.beginPath();
+  path.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+  ctx.stroke();
+  path.forEach(p => ctx.fillRect(p.x - 2, p.y - 2, 4, 4));
+}
+
+function addRow(round) {
+  const row = rows.insertRow(0);
+  const straight = round.straightness === null ? "no movement" : round.straightness.toFixed(3);
+  [session.rounds.length, Math.round(round.click.t), round.points.length, straight].forEach(value => {
+    row.insertCell().textContent = value;
+  });
+}
+
+function finish() {
+  running = false;
+  squares[target].classList.remove("target");
+  target = -1;
+  startButton.disabled = false;
+  labelSelect.disabled = false;
+  saveButton.disabled = false;
+  statusText.textContent = "Done. Press Save data.";
+}
+
+startButton.addEventListener("click", () => {
+  session = { label: labelSelect.value, date: new Date().toISOString(), rounds: [] };
+  rows.innerHTML = "";
+  ctx.clearRect(0, 0, SIZE, SIZE);
+  running = true;
+  startButton.disabled = true;
+  labelSelect.disabled = true;
+  saveButton.disabled = true;
+  statusText.textContent = `0 / ${ROUNDS}`;
+  nextTarget();
+});
+
+window.addEventListener("pointermove", event => {
+  if (!running) return;
+  const events = event.getCoalescedEvents ? event.getCoalescedEvents() : [];
+  (events.length ? events : [event]).forEach(e => points.push(toPoint(e)));
+});
+
+board.addEventListener("pointerdown", event => {
+  if (!running) return;
+  const click = toPoint(event);
+  if (Number(event.target.dataset.index) !== target) return;
+  const round = { target, click, points, straightness: straightness([...points, click]) };
+  session.rounds.push(round);
+  drawPath([...points, click]);
+  addRow(round);
+  statusText.textContent = `${session.rounds.length} / ${ROUNDS}`;
+  if (session.rounds.length === ROUNDS) finish();
+  else nextTarget();
+});
+
+saveButton.addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(session, null, 2)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `${session.label}-${Date.now()}.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+</script>
+</body>
+</html>
